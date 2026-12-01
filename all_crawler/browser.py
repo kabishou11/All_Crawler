@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import time
 from contextlib import contextmanager
+from collections.abc import Sequence
 from typing import Iterator, Protocol
 
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
@@ -25,8 +27,18 @@ DISALLOWED_STEALTH_FLAGS = (
 
 
 class PageFetcher(Protocol):
-    def get(self, url: str) -> str:
+    def get(self, url: str, ready_css: Sequence[str] | None = None) -> str:
         ...
+
+
+def css_any_present(selectors: Sequence[str]):
+    def _predicate(driver) -> bool:
+        for css in selectors:
+            if driver.find_elements(By.CSS_SELECTOR, css):
+                return True
+        return False
+
+    return _predicate
 
 
 def chrome_options(config: AppConfig) -> Options:
@@ -79,12 +91,20 @@ class SeleniumFetcher:
             self._driver.quit()
             self._driver = None
 
-    def get(self, url: str) -> str:
+    def get(self, url: str, ready_css: Sequence[str] | None = None) -> str:
         if self._driver is None:
             raise FetchError("SeleniumFetcher must be used as a context manager")
         wait = WebDriverWait(self._driver, self.config.browser.timeout_seconds)
         self._driver.get(url)
         wait.until(EC.presence_of_element_located((By.TAG_NAME, "body")))
+        if ready_css:
+            try:
+                wait.until(css_any_present(ready_css))
+            except TimeoutException as exc:
+                raise FetchError(
+                    "Timed out waiting for search results or a no-results marker "
+                    f"({', '.join(ready_css)})."
+                ) from exc
         if self.config.request_delay_seconds:
             time.sleep(self.config.request_delay_seconds)
         html = self._driver.page_source

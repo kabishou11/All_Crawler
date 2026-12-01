@@ -2,9 +2,29 @@ from __future__ import annotations
 
 import re
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, NavigableString, Tag
 
 _WHITESPACE = re.compile(r"\s+")
+_CHALLENGE_MARKERS = (
+    "verification",
+    "captcha",
+    "unusual traffic",
+    "access denied",
+    "pardon our interruption",
+)
+_NO_RESULTS_HINTS = (
+    "there are no results",
+    "no results for",
+    "did not match any documents",
+)
+_URL_WITH_CRUMBS = re.compile(
+    r"https?://[^\s›>]+(?:\s*[›>]\s*[^\s›>]+)*",
+    re.IGNORECASE,
+)
+_DOMAIN_CRUMBS = re.compile(
+    r"(?:www\.)?[a-z0-9.-]+\.[a-z]{2,}(?:\s*[›>]\s*[^\s›>]+)+",
+    re.IGNORECASE,
+)
 
 
 def html_to_text(html: str, limit: int = 8000) -> str:
@@ -16,13 +36,66 @@ def html_to_text(html: str, limit: int = 8000) -> str:
     return text[:limit]
 
 
+def _visible_text(html: str, limit: int = 4000) -> str:
+    soup = BeautifulSoup(html or "", "lxml")
+    for tag in soup(["script", "style", "noscript", "svg"]):
+        tag.decompose()
+    return _WHITESPACE.sub(" ", soup.get_text(separator=" ", strip=True))[:limit]
+
+
+def is_breadcrumb_text(text: str) -> bool:
+    value = (text or "").strip()
+    if not value:
+        return False
+    if "›" in value or value.startswith("http://") or value.startswith("https://"):
+        return True
+    if _DOMAIN_CRUMBS.fullmatch(value) or _URL_WITH_CRUMBS.fullmatch(value):
+        return True
+    return False
+
+
+def narrow_title_text(text: str) -> str:
+    """Drop site names and URL breadcrumbs that are glued onto a result title."""
+    raw = (text or "").strip()
+    if not raw:
+        return ""
+    split = _URL_WITH_CRUMBS.sub("\n", raw)
+    split = _DOMAIN_CRUMBS.sub("\n", split)
+    parts = [part.strip() for part in split.split("\n") if part.strip() and not is_breadcrumb_text(part)]
+    if not parts:
+        return _WHITESPACE.sub(" ", raw)
+    return _WHITESPACE.sub(" ", parts[-1])
+
+
+def title_from_link(link: Tag) -> str:
+    clone = BeautifulSoup(str(link), "lxml").find("a")
+    node: Tag | None = clone if isinstance(clone, Tag) else None
+    if node is not None:
+        for child in list(node.find_all(True)):
+            if is_breadcrumb_text(child.get_text(" ", strip=True)):
+                child.decompose()
+        chunks: list[str] = []
+        for item in node.descendants:
+            if isinstance(item, NavigableString):
+                piece = _WHITESPACE.sub(" ", str(item)).strip()
+                if piece and not is_breadcrumb_text(piece):
+                    chunks.append(piece)
+        if len(chunks) >= 2:
+            return chunks[-1]
+        if len(chunks) == 1:
+            return narrow_title_text(chunks[0])
+    return narrow_title_text(link.get_text(" ", strip=True))
+
+
 def looks_like_challenge(title: str, html: str = "") -> bool:
-    blob = f"{title} {html[:2000]}".lower()
-    markers = (
-        "verification",
-        "captcha",
-        "unusual traffic",
-        "access denied",
-        "pardon our interruption",
-    )
-    return any(marker in blob for marker in markers)
+    """True only for an obvious human-check page, never for an ordinary empty SERP."""
+    soup = BeautifulSoup(html or "", "lxml") if html else None
+    if soup is not None:
+        if soup.select_one("#b_results li.b_no"):
+            return False
+        if soup.select_one("#b_results li.b_algo"):
+            return False
+    visible = f"{title or ''} {_visible_text(html)}".lower()
+    if any(hint in visible for hint in _NO_RESULTS_HINTS):
+        return False
+    return any(marker in visible for marker in _CHALLENGE_MARKERS)

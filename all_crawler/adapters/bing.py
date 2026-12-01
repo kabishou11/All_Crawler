@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from urllib.parse import urlencode, urljoin
+import base64
+from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlparse
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 from all_crawler.adapters.base import BaseAdapter
 from all_crawler.browser import PageFetcher, open_fetcher
@@ -11,35 +12,113 @@ from all_crawler.exceptions import FetchError
 from all_crawler.models import PageContent, SearchQuery, SearchResult
 from all_crawler.text import html_to_text
 
-BING_RESULT_SELECTORS = (
-    "li.b_algo h2 a",
-    "ol#b_results h2 a",
-    "li.b_algo a[href][h]",
+BING_READY_SELECTORS = (
+    "#b_results li.b_algo",
+    "#b_results li.b_no",
 )
+_SKIP_CLASSES = frozenset({"b_ad", "b_adLastChild", "b_ans", "b_no"})
+
+
+def is_bing_no_results(html: str) -> bool:
+    soup = BeautifulSoup(html or "", "lxml")
+    if soup.select("#b_results li.b_algo"):
+        return False
+    return soup.select_one("#b_results li.b_no") is not None
+
+
+def _decode_bing_u_param(href: str) -> str | None:
+    parsed = urlparse(href)
+    if "/ck/a" not in (parsed.path or href):
+        return None
+    raw = (parse_qs(parsed.query).get("u") or [""])[0]
+    if not raw:
+        return None
+    payload = unquote(raw)
+    if payload.startswith("a1"):
+        payload = payload[2:]
+    padded = payload + "=" * ((4 - len(payload) % 4) % 4)
+    try:
+        decoded = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if decoded.startswith("http://") or decoded.startswith("https://"):
+        return decoded
+    return None
+
+
+def _cite_destination(link: Tag) -> str | None:
+    parent = link.find_parent("li")
+    if parent is None:
+        return None
+    cite = parent.select_one("cite")
+    if cite is None:
+        return None
+    text = cite.get_text(" ", strip=True)
+    text = text.replace(" › ", "/").replace("›", "/").replace(" > ", "/")
+    text = text.split()[0] if text else ""
+    if text.startswith("http://") or text.startswith("https://"):
+        return text
+    host = text.split("/", 1)[0]
+    if "." in host and not text.startswith("/"):
+        return f"https://{text}"
+    return None
+
+
+def unwrap_bing_href(href: str, link: Tag | None = None) -> str:
+    href = (href or "").strip()
+    recovered = _decode_bing_u_param(href)
+    if recovered:
+        return recovered
+    if "/ck/a" in href and link is not None:
+        cited = _cite_destination(link)
+        if cited:
+            return cited
+    return href
+
+
+def _is_organic_algo(item: Tag) -> bool:
+    classes = set(item.get("class") or [])
+    if "b_algo" not in classes:
+        return False
+    if classes & _SKIP_CLASSES:
+        return False
+    blob = " ".join(item.stripped_strings)
+    heading = " ".join(
+        node.get_text(" ", strip=True)
+        for node in item.find_all(["h2", "h1", "span"])[:6]
+    )
+    combined = f"{blob[:200]} {heading}".lower()
+    if "recommended for you" in combined or combined.strip().startswith("sponsored"):
+        return False
+    return True
 
 
 def parse_bing_html(html: str, *, platform: str = "bing") -> list[SearchResult]:
     soup = BeautifulSoup(html or "", "lxml")
+    if is_bing_no_results(html):
+        return []
     seen: set[str] = set()
     results: list[SearchResult] = []
-    for selector in BING_RESULT_SELECTORS:
-        for link in soup.select(selector):
-            href = (link.get("href") or "").strip()
-            title = link.get_text(" ", strip=True)
-            if not href.startswith("http") or href in seen:
-                continue
-            seen.add(href)
-            snippet = ""
-            parent = link.find_parent("li")
-            if parent is not None:
-                caption = parent.select_one("p") or parent.select_one(".b_caption")
-                if caption is not None:
-                    snippet = caption.get_text(" ", strip=True)
-            results.append(
-                SearchResult(platform=platform, title=title or href, url=href, snippet=snippet)
-            )
-        if results:
-            break
+    for item in soup.select("#b_results li.b_algo"):
+        if not _is_organic_algo(item):
+            continue
+        link = item.select_one("h2 a[href]") or item.select_one("a[href]")
+        if link is None:
+            continue
+        href = unwrap_bing_href((link.get("href") or "").strip(), link)
+        title = link.get_text(" ", strip=True)
+        if not href.startswith("http") or href in seen:
+            continue
+        if "bing.com/ck/a" in href:
+            continue
+        seen.add(href)
+        snippet = ""
+        caption = item.select_one("p") or item.select_one(".b_caption")
+        if caption is not None:
+            snippet = caption.get_text(" ", strip=True)
+        results.append(
+            SearchResult(platform=platform, title=title or href, url=href, snippet=snippet)
+        )
     return results
 
 
@@ -92,8 +171,10 @@ class BingAdapter(BaseAdapter):
         collected: list[SearchResult] = []
         with open_fetcher(self.config, self._fetcher) as fetcher:
             for url in planned:
-                html = fetcher.get(url)
+                html = fetcher.get(url, ready_css=BING_READY_SELECTORS)
                 collected.extend(parse_bing_html(html))
+                if is_bing_no_results(html):
+                    break
                 if len(collected) >= query.limit:
                     break
         unique: list[SearchResult] = []

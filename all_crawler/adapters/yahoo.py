@@ -9,7 +9,7 @@ from all_crawler.browser import PageFetcher, open_fetcher
 from all_crawler.config import AppConfig
 from all_crawler.exceptions import FetchError
 from all_crawler.models import PageContent, SearchQuery, SearchResult
-from all_crawler.text import html_to_text
+from all_crawler.text import html_to_text, title_from_link
 
 YAHOO_RESULT_SELECTORS = (
     "div#web li h3 a",
@@ -27,7 +27,7 @@ def parse_yahoo_html(html: str, *, platform: str = "yahoo") -> list[SearchResult
     for selector in YAHOO_RESULT_SELECTORS:
         for link in soup.select(selector):
             href = (link.get("href") or "").strip()
-            title = link.get_text(" ", strip=True)
+            title = title_from_link(link)
             if not href.startswith("http") or href in seen:
                 continue
             if "yahoo.com" in href and "/search" in href:
