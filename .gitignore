@@ -1,0 +1,38 @@
+# Local config and secrets
+.env
+.env.local
+config.yaml
+config.yml
+config.json
+*.cookie
+*.cookies
+.secrets/
+cookies/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime output from crawlers
+output/
+visited_urls*.txt
+*_results.csv
+page_source.html
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store

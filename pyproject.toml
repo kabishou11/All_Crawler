@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "all-crawler"
+version = "0.2.0"
+description = "Modular toolkit for Bing, Yahoo, and authenticated X (Twitter) search, plus an optional Xiaohongshu plugin slot."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+authors = [{ name = "Zhu Lei", email = "woicyou@gmail.com" }]
+keywords = ["crawler", "bing", "yahoo", "twitter", "search"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
+]
+dependencies = [
+  "beautifulsoup4>=4.12",
+  "httpx>=0.27",
+  "lxml>=5.0",
+  "pyyaml>=6.0",
+  "selenium>=4.20",
+]
+
+[project.optional-dependencies]
+browser = ["webdriver-manager>=4.0"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+all-crawler = "all_crawler.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/kabishou11/All_Crawler"
+Issues = "https://github.com/kabishou11/All_Crawler/issues"
+
+[tool.setuptools.packages.find]
+include = ["all_crawler*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+markers = [
+  "live: hits live websites; skipped unless ALL_CRAWLER_LIVE=1",
+]

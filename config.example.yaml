@@ -1,0 +1,45 @@
+# Copy to config.yaml (gitignored) or pass --config.
+# ${VAR} and ${VAR:-default} are expanded from the environment.
+
+output_dir: ./output
+request_delay_seconds: 1.0
+user_agent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+browser:
+  headless: true
+  timeout_seconds: 20
+  window_width: 1280
+  window_height: 720
+  chrome_binary: null
+  chromedriver: null
+
+bing:
+  base_url: "https://www.bing.com/search"
+  regions: ["US"]
+  max_pages: 3
+  follow_links: false
+
+yahoo:
+  base_url: "https://search.yahoo.com/search"
+  language: "en"
+  region: "US"
+  max_pages: 3
+  follow_links: false
+
+x:
+  # "api" uses the documented X API v2 with ALL_CRAWLER_X_BEARER_TOKEN.
+  # "cookie" uses cookies you export from your own browser session.
+  mode: api
+  api_base: "https://api.twitter.com/2"
+  bearer_token: "${ALL_CRAWLER_X_BEARER_TOKEN}"
+  cookie: "${ALL_CRAWLER_X_COOKIE}"
+  web_bearer: "${ALL_CRAWLER_X_WEB_BEARER}"
+  graphql_endpoint: "https://twitter.com/i/api/graphql"
+  # GraphQL query id is rotated by X. Override from your own DevTools if cookie mode fails.
+  search_query_id: "tUJgNbJvuiieOXvq7OmHwA"
+
+xhs:
+  enabled: false
+  plugin_module: "${ALL_CRAWLER_XHS_PLUGIN_MODULE}"
+  plugin_path: "${ALL_CRAWLER_XHS_PLUGIN_PATH}"
+  cookie: "${ALL_CRAWLER_XHS_COOKIE}"
