@@ -28,6 +28,27 @@ def test_narrow_title_strips_url_breadcrumb() -> None:
     assert narrow_title_text(smeared) == "Apache Licens"
 
 
+def test_title_from_link_does_not_collapse_version_to_zero() -> None:
+    soup = BeautifulSoup(
+        '<a href="https://httpd.apache.org/docs/current/license.html">'
+        "The Apache License <span>, Version 2</span> <span>.</span> <span>0</span></a>",
+        "lxml",
+    )
+    title = title_from_link(soup.find("a"))
+    assert title != "0"
+    assert "License" in title
+    assert "2" in title
+
+
+def test_title_from_link_keeps_project_license() -> None:
+    soup = BeautifulSoup(
+        '<a href="https://portals.apache.org/applications/license.html">'
+        "<span>Project</span> License</a>",
+        "lxml",
+    )
+    assert title_from_link(soup.find("a")) == "Project License"
+
+
 def test_title_from_link_uses_last_non_breadcrumb_chunk() -> None:
     soup = BeautifulSoup(
         '<a href="https://example.com/x">'

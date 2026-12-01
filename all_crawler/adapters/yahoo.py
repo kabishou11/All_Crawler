@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from urllib.parse import urlencode, urljoin
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 from all_crawler.adapters.base import BaseAdapter
 from all_crawler.browser import PageFetcher, open_fetcher
@@ -12,12 +12,29 @@ from all_crawler.models import PageContent, SearchQuery, SearchResult
 from all_crawler.text import html_to_text, title_from_link
 
 YAHOO_RESULT_SELECTORS = (
+    'a[data-matarget="algo"]',
+    "li div.compTitle a",
     "div#web li h3 a",
-    "div#web ol li a[href]",
     "ol.searchCenterMiddle li h3 a",
     "div#results h3 a",
-    "li div.compTitle a",
 )
+
+
+def is_yahoo_sitelink(link: Tag) -> bool:
+    target = (link.get("data-matarget") or "").strip().lower()
+    if target.startswith("algo-ql") or "sitelink" in target:
+        return True
+    classes = " ".join(link.get("class") or []).lower()
+    if "sitelink" in classes:
+        return True
+    for parent in link.parents:
+        if not isinstance(parent, Tag):
+            continue
+        parent_classes = " ".join(parent.get("class") or []).lower()
+        parent_id = (parent.get("id") or "").lower()
+        if "sitelink" in parent_classes or "sitelink" in parent_id:
+            return True
+    return False
 
 
 def parse_yahoo_html(html: str, *, platform: str = "yahoo") -> list[SearchResult]:
@@ -26,6 +43,8 @@ def parse_yahoo_html(html: str, *, platform: str = "yahoo") -> list[SearchResult
     results: list[SearchResult] = []
     for selector in YAHOO_RESULT_SELECTORS:
         for link in soup.select(selector):
+            if is_yahoo_sitelink(link):
+                continue
             href = (link.get("href") or "").strip()
             title = title_from_link(link)
             if not href.startswith("http") or href in seen:

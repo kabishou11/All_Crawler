@@ -54,6 +54,12 @@ def is_breadcrumb_text(text: str) -> bool:
     return False
 
 
+_SITE_NAME = re.compile(
+    r"\b(foundation|incorporated|inc\.?|ltd\.?|corp\.?|software foundation)\b",
+    re.IGNORECASE,
+)
+
+
 def narrow_title_text(text: str) -> str:
     """Drop site names and URL breadcrumbs that are glued onto a result title."""
     raw = (text or "").strip()
@@ -64,7 +70,27 @@ def narrow_title_text(text: str) -> str:
     parts = [part.strip() for part in split.split("\n") if part.strip() and not is_breadcrumb_text(part)]
     if not parts:
         return _WHITESPACE.sub(" ", raw)
-    return _WHITESPACE.sub(" ", parts[-1])
+    if len(parts) >= 2 and _looks_like_site_name(parts[0]) and len(parts[-1].split()) >= 2:
+        return _WHITESPACE.sub(" ", parts[-1])
+    return _WHITESPACE.sub(" ", " ".join(parts))
+
+
+def _is_title_fragment(chunk: str) -> bool:
+    value = (chunk or "").strip()
+    if not value:
+        return True
+    if len(value) <= 2:
+        return True
+    return bool(re.fullmatch(r"[\s,.;:|–·•/-]+", value))
+
+
+def _looks_like_site_name(chunk: str) -> bool:
+    value = (chunk or "").strip()
+    if not value:
+        return False
+    if is_breadcrumb_text(value):
+        return True
+    return bool(_SITE_NAME.search(value))
 
 
 def title_from_link(link: Tag) -> str:
@@ -80,10 +106,17 @@ def title_from_link(link: Tag) -> str:
                 piece = _WHITESPACE.sub(" ", str(item)).strip()
                 if piece and not is_breadcrumb_text(piece):
                     chunks.append(piece)
-        if len(chunks) >= 2:
-            return chunks[-1]
-        if len(chunks) == 1:
-            return narrow_title_text(chunks[0])
+        if chunks:
+            joined = _WHITESPACE.sub(" ", " ".join(chunks))
+            last = chunks[-1]
+            if (
+                len(chunks) >= 2
+                and not any(_is_title_fragment(piece) for piece in chunks)
+                and _looks_like_site_name(chunks[0])
+                and len(last.split()) >= 2
+            ):
+                return last
+            return narrow_title_text(joined)
     return narrow_title_text(link.get_text(" ", strip=True))
 
 

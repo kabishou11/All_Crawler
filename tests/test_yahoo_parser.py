@@ -19,6 +19,22 @@ def test_yahoo_adapter_injected_fetcher(app_config, fixtures_dir) -> None:
     assert "p=cats" in fetcher.urls[0]
 
 
+def test_yahoo_skips_sitelinks_and_keeps_main_urls(fixtures_dir) -> None:
+    html = (fixtures_dir / "yahoo_sitelinks.html").read_text(encoding="utf-8")
+    results = parse_yahoo_html(html)
+    urls = [item.url for item in results]
+    assert urls == [
+        "https://www.apache.org/licenses/LICENSE-2.0",
+        "https://opensource.org/license/apache-2-0",
+    ]
+    assert "httpd.apache.org" not in " ".join(urls)
+    assert "apply-license" not in " ".join(urls)
+    assert "portals.apache.org" not in " ".join(urls)
+    assert results[0].title == "Apache License, Version 2.0 | Apache Software Foundation"
+    assert "0" not in {item.title for item in results}
+    assert "License" not in {item.title for item in results}
+
+
 def test_yahoo_titles_drop_site_and_breadcrumb(fixtures_dir) -> None:
     html = (fixtures_dir / "yahoo_smeared_title.html").read_text(encoding="utf-8")
     results = parse_yahoo_html(html)
