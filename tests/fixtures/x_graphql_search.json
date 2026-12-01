@@ -1,0 +1,48 @@
+{
+  "data": {
+    "search_by_raw_query": {
+      "search_timeline": {
+        "timeline": {
+          "instructions": [
+            {
+              "entries": [
+                {
+                  "entryId": "tweet-999",
+                  "content": {
+                    "itemContent": {
+                      "tweet_results": {
+                        "result": {
+                          "core": {
+                            "user_results": {
+                              "result": {
+                                "legacy": {
+                                  "name": "Ada",
+                                  "screen_name": "ada"
+                                }
+                              }
+                            }
+                          },
+                          "legacy": {
+                            "conversation_id_str": "999",
+                            "full_text": "graph hello https://t.co/abc",
+                            "favorite_count": 3,
+                            "retweet_count": 1,
+                            "reply_count": 0
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "entryId": "promoted-skip",
+                  "content": {}
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

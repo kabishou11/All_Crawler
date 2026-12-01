@@ -1,0 +1,38 @@
+All_Crawler
+Copyright 2025-2026 Zhu Lei
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root.
+
+Third-party notices
+===================
+
+twitter_download (MIT)
+----------------------
+Portions of the optional X cookie-session client (cookie header assembly
+and GraphQL search-timeline response parsing) were adapted from:
+
+    https://github.com/caolvchong-top/twitter_download
+    Copyright (c) 2026 Caolvchong
+    MIT License — full text in licenses/twitter_download.MIT.txt
+
+The owner's fork https://github.com/kabishou11/twitter_download does not
+ship a license file. The upstream repository is MIT-licensed; that
+upstream license is the one retained here. settings.json and any
+credentials were not copied.
+
+chat_spider (no license file)
+-----------------------------
+Configuration-loading and Bing search parameterization ideas were
+informed by original work in https://github.com/kabishou11/chat_spider
+by the same owner. No license file is present in that repository.
+Secrets, __pycache__, and chat_history.json were not copied.
+
+Spider_XHS (no license)
+-----------------------
+No source, signature JavaScript, login tooling, .env files, or upload
+scripts from https://github.com/kabishou11/Spider_XHS or
+https://github.com/cv-cat/Spider_XHS are included in this project.
+Xiaohongshu support is an optional plugin interface only. Users who
+have a local checkout they are allowed to run may point the plugin
+slot at their own wrapper module.
