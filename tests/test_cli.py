@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import json
 
-from all_crawler.cli import run
 from all_crawler import __version__
+from all_crawler.cli import run
 
 
 def test_help_exits_zero(capsys) -> None:

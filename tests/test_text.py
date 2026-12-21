@@ -1,5 +1,6 @@
-from all_crawler.text import looks_like_challenge, narrow_title_text, title_from_link
 from bs4 import BeautifulSoup
+
+from all_crawler.text import looks_like_challenge, narrow_title_text, title_from_link
 
 
 def test_no_results_page_is_not_a_challenge(fixtures_dir) -> None:

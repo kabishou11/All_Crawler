@@ -2,9 +2,13 @@
 
 Two documented, user-supplied auth modes:
 
-* api — official X API v2 (bearer token from the developer portal)
+* api — official X API v2 recent search with a bearer token from the developer
+  portal. Supports ``since`` / ``until`` (mapped to ``start_time`` /
+  ``end_time``) and ``next_token`` pagination up to ``limit``.
 * cookie — cookies exported from the user's own logged-in browser session,
-  plus a web bearer copied from that same session's DevTools
+  plus a web bearer copied from that same session's DevTools. Single GraphQL
+  page; GraphQL query ids rotate and must be refreshed from DevTools when a
+  call fails.
 
 Cookie-session GraphQL parsing was adapted from caolvchong-top/twitter_download
 (MIT). See NOTICE and licenses/twitter_download.MIT.txt. No credentials from
@@ -15,6 +19,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
@@ -22,11 +27,13 @@ import httpx
 
 from all_crawler.adapters.base import BaseAdapter
 from all_crawler.config import AppConfig
-from all_crawler.exceptions import AuthError, FetchError
+from all_crawler.exceptions import AuthError, FetchError, QueryError
 from all_crawler.models import PageContent, SearchQuery, SearchResult
 
 _CT0_RE = re.compile(r"(?:^|;\s*)ct0=([^;]+)")
 _AUTH_TOKEN_RE = re.compile(r"(?:^|;\s*)auth_token=([^;]+)")
+_COMPACT_DATE_RE = re.compile(r"^\d{8}$")
+_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def extract_ct0(cookie: str) -> str:
@@ -36,6 +43,33 @@ def extract_ct0(cookie: str) -> str:
 
 def cookie_has_session(cookie: str) -> bool:
     return bool(_AUTH_TOKEN_RE.search(cookie or "") and _CT0_RE.search(cookie or ""))
+
+
+def format_time_bound(value: str | None, name: str) -> str | None:
+    """Normalize ``YYYYMMDD`` / ``YYYY-MM-DD`` / ISO-8601 into an X API timestamp."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if _COMPACT_DATE_RE.match(text):
+        candidate = f"{text[:4]}-{text[4:6]}-{text[6:8]}"
+        try:
+            datetime.strptime(candidate, "%Y-%m-%d")
+        except ValueError as exc:
+            raise QueryError(f"{name} is not a valid date: {value!r}") from exc
+        return f"{candidate}T00:00:00Z"
+    if _DATE_ONLY_RE.match(text):
+        try:
+            datetime.strptime(text, "%Y-%m-%d")
+        except ValueError as exc:
+            raise QueryError(f"{name} is not a valid date: {value!r}") from exc
+        return f"{text}T00:00:00Z"
+    try:
+        datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise QueryError(f"{name} must be YYYY-MM-DD, YYYYMMDD, or an ISO-8601 timestamp, got {value!r}") from exc
+    return text
 
 
 def parse_api_search(payload: dict[str, Any], *, platform: str = "x") -> list[SearchResult]:
@@ -75,9 +109,7 @@ def parse_graphql_search(payload: dict[str, Any], *, platform: str = "x") -> lis
     """Parse SearchTimeline JSON. Adapted from twitter_download (MIT)."""
     instructions: list[Any] = []
     try:
-        instructions = (
-            payload["data"]["search_by_raw_query"]["search_timeline"]["timeline"]["instructions"]
-        )
+        instructions = payload["data"]["search_by_raw_query"]["search_timeline"]["timeline"]["instructions"]
     except (KeyError, TypeError):
         return []
 
@@ -93,7 +125,7 @@ def parse_graphql_search(payload: dict[str, Any], *, platform: str = "x") -> lis
         if "moduleItems" in block:
             items.extend(item for item in block["moduleItems"] if isinstance(item, dict))
             continue
-        nested = ((block.get("entry") or {}).get("content") or {})
+        nested = (block.get("entry") or {}).get("content") or {}
         if nested:
             items.append(block["entry"])
 
@@ -190,6 +222,15 @@ def build_graphql_search_url(endpoint: str, query_id: str, raw_query: str, count
     )
 
 
+def _rate_limit_message(label: str, response: httpx.Response) -> str:
+    reset = (response.headers.get("x-rate-limit-reset") or "").strip()
+    hint = ""
+    if reset.isdigit():
+        moment = datetime.fromtimestamp(int(reset), tz=timezone.utc).isoformat()
+        hint = f" Rate limit resets at {moment}."
+    return f"{label} rate limit exceeded (HTTP 429).{hint} Wait for the reset window before retrying."
+
+
 class XAdapter(BaseAdapter):
     name = "x"
 
@@ -206,6 +247,23 @@ class XAdapter(BaseAdapter):
             return self._client
         return httpx.Client(timeout=20.0, headers={"user-agent": self.config.user_agent})
 
+    @staticmethod
+    def _request(client: httpx.Client, url: str, *, label: str, **kwargs: Any) -> httpx.Response:
+        try:
+            return client.get(url, **kwargs)
+        except httpx.HTTPError as exc:
+            raise FetchError(f"{label} request failed: {exc}") from exc
+
+    @staticmethod
+    def _json(response: httpx.Response, label: str) -> dict[str, Any]:
+        try:
+            payload = response.json()
+        except json.JSONDecodeError as exc:
+            raise FetchError(f"{label} returned non-JSON") from exc
+        if not isinstance(payload, dict):
+            raise FetchError(f"{label} returned unexpected JSON (expected an object)")
+        return payload
+
     def search(self, query: SearchQuery) -> list[SearchResult]:
         if self.config.x.mode == "cookie":
             return self._search_cookie(query)
@@ -214,14 +272,21 @@ class XAdapter(BaseAdapter):
     def _search_api(self, query: SearchQuery) -> list[SearchResult]:
         token = self.config.x.bearer_token
         url = f"{self.config.x.api_base.rstrip('/')}/tweets/search/recent"
-        params = {
+        base_params: dict[str, str] = {
             "query": query.text,
-            "max_results": str(min(max(query.limit, 10), 100)),
             "tweet.fields": "created_at,author_id,lang",
             "expansions": "author_id",
             "user.fields": "username,name",
         }
+        start_time = format_time_bound(query.since, "since")
+        end_time = format_time_bound(query.until, "until")
+        if start_time:
+            base_params["start_time"] = start_time
+        if end_time:
+            base_params["end_time"] = end_time
         if query.dry_run:
+            params = dict(base_params)
+            params["max_results"] = str(min(max(query.limit, 10), 100))
             return [
                 SearchResult(
                     platform=self.name,
@@ -242,26 +307,33 @@ class XAdapter(BaseAdapter):
             )
         client = self._http()
         owns = self._client is None
+        headers = {"Authorization": f"Bearer {token}"}
+        collected: list[SearchResult] = []
+        next_token: str | None = None
         try:
-            response = client.get(
-                url,
-                params=params,
-                headers={"Authorization": f"Bearer {token}"},
-            )
-        except httpx.HTTPError as exc:
-            raise FetchError(f"X API request failed: {exc}") from exc
+            while len(collected) < query.limit:
+                remaining = query.limit - len(collected)
+                params = dict(base_params)
+                params["max_results"] = str(min(max(remaining, 10), 100))
+                if next_token:
+                    params["next_token"] = next_token
+                response = self._request(client, url, label="X API", params=params, headers=headers)
+                if response.status_code in {401, 403}:
+                    raise AuthError(f"X API rejected the bearer token (HTTP {response.status_code})")
+                if response.status_code == 429:
+                    raise FetchError(_rate_limit_message("X API", response))
+                if response.status_code >= 400:
+                    raise FetchError(f"X API returned HTTP {response.status_code}: {response.text[:300]}")
+                payload = self._json(response, "X API")
+                batch = parse_api_search(payload)
+                collected.extend(batch)
+                next_token = (payload.get("meta") or {}).get("next_token")
+                if not next_token or not batch:
+                    break
         finally:
             if owns:
                 client.close()
-        if response.status_code in {401, 403}:
-            raise AuthError(f"X API rejected the bearer token (HTTP {response.status_code})")
-        if response.status_code >= 400:
-            raise FetchError(f"X API returned HTTP {response.status_code}: {response.text[:300]}")
-        try:
-            payload = response.json()
-        except json.JSONDecodeError as exc:
-            raise FetchError("X API returned non-JSON") from exc
-        return parse_api_search(payload)[: query.limit]
+        return collected[: query.limit]
 
     def _search_cookie(self, query: SearchQuery) -> list[SearchResult]:
         cookie = self.config.x.cookie
@@ -310,9 +382,7 @@ class XAdapter(BaseAdapter):
         client = self._http()
         owns = self._client is None
         try:
-            response = client.get(graphql_url, headers=headers)
-        except httpx.HTTPError as exc:
-            raise FetchError(f"X GraphQL request failed: {exc}") from exc
+            response = self._request(client, graphql_url, label="X GraphQL", headers=headers)
         finally:
             if owns:
                 client.close()
@@ -322,12 +392,11 @@ class XAdapter(BaseAdapter):
                 "Refresh cookies from your own browser. GraphQL query ids also rotate; "
                 "set x.search_query_id from DevTools if needed."
             )
+        if response.status_code == 429:
+            raise FetchError(_rate_limit_message("X GraphQL", response))
         if response.status_code >= 400:
             raise FetchError(f"X GraphQL returned HTTP {response.status_code}: {response.text[:300]}")
-        try:
-            payload = response.json()
-        except json.JSONDecodeError as exc:
-            raise FetchError("X GraphQL returned non-JSON") from exc
+        payload = self._json(response, "X GraphQL")
         return parse_graphql_search(payload)[: query.limit]
 
     def fetch(self, url: str) -> PageContent | None:

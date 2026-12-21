@@ -1,16 +1,16 @@
+"""Bing HTML adapter (Selenium-rendered results, organic results only)."""
+
 from __future__ import annotations
 
 import base64
-from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlparse
+from urllib.parse import parse_qs, unquote, urlencode, urlparse
 
 from bs4 import BeautifulSoup, Tag
 
-from all_crawler.adapters.base import BaseAdapter
-from all_crawler.browser import PageFetcher, open_fetcher
+from all_crawler.adapters.base import PaginatedSearchAdapter
+from all_crawler.browser import PageFetcher
 from all_crawler.config import AppConfig
-from all_crawler.exceptions import FetchError
-from all_crawler.models import PageContent, SearchQuery, SearchResult
-from all_crawler.text import html_to_text
+from all_crawler.models import SearchQuery, SearchResult
 
 BING_READY_SELECTORS = (
     "#b_results li.b_algo",
@@ -33,15 +33,13 @@ def _decode_bing_u_param(href: str) -> str | None:
     raw = (parse_qs(parsed.query).get("u") or [""])[0]
     if not raw:
         return None
-    payload = unquote(raw)
-    if payload.startswith("a1"):
-        payload = payload[2:]
+    payload = unquote(raw).removeprefix("a1")
     padded = payload + "=" * ((4 - len(payload) % 4) % 4)
     try:
         decoded = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
     except (ValueError, UnicodeDecodeError):
         return None
-    if decoded.startswith("http://") or decoded.startswith("https://"):
+    if decoded.startswith(("http://", "https://")):
         return decoded
     return None
 
@@ -56,7 +54,7 @@ def _cite_destination(link: Tag) -> str | None:
     text = cite.get_text(" ", strip=True)
     text = text.replace(" › ", "/").replace("›", "/").replace(" > ", "/")
     text = text.split()[0] if text else ""
-    if text.startswith("http://") or text.startswith("https://"):
+    if text.startswith(("http://", "https://")):
         return text
     host = text.split("/", 1)[0]
     if "." in host and not text.startswith("/"):
@@ -65,6 +63,7 @@ def _cite_destination(link: Tag) -> str | None:
 
 
 def unwrap_bing_href(href: str, link: Tag | None = None) -> str:
+    """Decode Bing ``/ck/a`` redirect URLs back to the destination URL."""
     href = (href or "").strip()
     recovered = _decode_bing_u_param(href)
     if recovered:
@@ -83,17 +82,13 @@ def _is_organic_algo(item: Tag) -> bool:
     if classes & _SKIP_CLASSES:
         return False
     blob = " ".join(item.stripped_strings)
-    heading = " ".join(
-        node.get_text(" ", strip=True)
-        for node in item.find_all(["h2", "h1", "span"])[:6]
-    )
+    heading = " ".join(node.get_text(" ", strip=True) for node in item.find_all(["h2", "h1", "span"])[:6])
     combined = f"{blob[:200]} {heading}".lower()
-    if "recommended for you" in combined or combined.strip().startswith("sponsored"):
-        return False
-    return True
+    return not ("recommended for you" in combined or combined.strip().startswith("sponsored"))
 
 
 def parse_bing_html(html: str, *, platform: str = "bing") -> list[SearchResult]:
+    """Extract organic results from a Bing SERP snapshot (pure, no network)."""
     soup = BeautifulSoup(html or "", "lxml")
     if is_bing_no_results(html):
         return []
@@ -116,9 +111,7 @@ def parse_bing_html(html: str, *, platform: str = "bing") -> list[SearchResult]:
         caption = item.select_one("p") or item.select_one(".b_caption")
         if caption is not None:
             snippet = caption.get_text(" ", strip=True)
-        results.append(
-            SearchResult(platform=platform, title=title or href, url=href, snippet=snippet)
-        )
+        results.append(SearchResult(platform=platform, title=title or href, url=href, snippet=snippet))
     return results
 
 
@@ -130,12 +123,13 @@ def bing_search_url(base_url: str, query: str, *, region: str, page: int, since:
     return f"{base_url}?{urlencode(params)}"
 
 
-class BingAdapter(BaseAdapter):
+class BingAdapter(PaginatedSearchAdapter):
     name = "bing"
+    dry_run_title = "[dry-run] Bing search page"
+    ready_css = BING_READY_SELECTORS
 
     def __init__(self, config: AppConfig, fetcher: PageFetcher | None = None):
-        self.config = config
-        self._fetcher = fetcher
+        super().__init__(config, fetcher)
 
     def planned_urls(self, query: SearchQuery) -> list[str]:
         regions = [query.region] if query.region else list(self.config.bing.regions)
@@ -155,61 +149,11 @@ class BingAdapter(BaseAdapter):
                 )
         return urls
 
-    def search(self, query: SearchQuery) -> list[SearchResult]:
-        planned = self.planned_urls(query)
-        if query.dry_run:
-            return [
-                SearchResult(
-                    platform=self.name,
-                    title="[dry-run] Bing search page",
-                    url=url,
-                    snippet="No network request was made.",
-                    metadata={"dry_run": True},
-                )
-                for url in planned
-            ]
-        collected: list[SearchResult] = []
-        with open_fetcher(self.config, self._fetcher) as fetcher:
-            for url in planned:
-                html = fetcher.get(url, ready_css=BING_READY_SELECTORS)
-                collected.extend(parse_bing_html(html))
-                if is_bing_no_results(html):
-                    break
-                if len(collected) >= query.limit:
-                    break
-        unique: list[SearchResult] = []
-        seen: set[str] = set()
-        for item in collected:
-            if item.url in seen:
-                continue
-            seen.add(item.url)
-            unique.append(item)
-            if len(unique) >= query.limit:
-                break
-        if query.follow_links or self.config.bing.follow_links:
-            unique = self._attach_page_text(unique, fetcher=self._fetcher)
-        return unique
+    def parse_html(self, html: str) -> list[SearchResult]:
+        return parse_bing_html(html)
 
-    def _attach_page_text(
-        self, results: list[SearchResult], fetcher: PageFetcher | None
-    ) -> list[SearchResult]:
-        with open_fetcher(self.config, fetcher or self._fetcher) as page_fetcher:
-            for item in results:
-                try:
-                    page = self._fetch_with(page_fetcher, item.url)
-                except FetchError:
-                    continue
-                if page:
-                    item.snippet = page.text[:500]
-                    item.metadata["page_title"] = page.title
-        return results
+    def should_stop(self, html: str) -> bool:
+        return is_bing_no_results(html)
 
-    def _fetch_with(self, fetcher: PageFetcher, url: str) -> PageContent:
-        html = fetcher.get(url)
-        return PageContent(url=url, title="", text=html_to_text(html), metadata={})
-
-    def fetch(self, url: str) -> PageContent | None:
-        absolute = urljoin(url, url)
-        with open_fetcher(self.config, self._fetcher) as fetcher:
-            html = fetcher.get(absolute)
-        return PageContent(url=absolute, title="", text=html_to_text(html))
+    def follow_links_enabled(self) -> bool:
+        return self.config.bing.follow_links

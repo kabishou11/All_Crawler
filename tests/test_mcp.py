@@ -1,7 +1,7 @@
 from io import BytesIO
 
 from all_crawler.config import config_from_mapping
-from all_crawler.mcp_server import McpServer, PROTOCOL_VERSION, _read_message, _write_message
+from all_crawler.mcp_server import PROTOCOL_VERSION, McpServer, _read_message, _write_message
 from all_crawler.toolkit import Toolkit
 
 
@@ -18,7 +18,7 @@ def test_initialize_and_tools(app_config) -> None:
     assert init["result"]["serverInfo"]["name"] == "all-crawler"
     listed = server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
     names = {tool["name"] for tool in listed["result"]["tools"]}
-    assert names == {"list_adapters", "search", "show_config"}
+    assert names == {"list_adapters", "search", "show_config", "doctor"}
 
 
 def test_search_tool_dry_run(app_config) -> None:
