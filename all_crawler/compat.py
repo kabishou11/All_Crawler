@@ -15,6 +15,8 @@ def _legacy_parser(platform: str) -> argparse.ArgumentParser:
     parser.add_argument("--query", "-q", help="Search text")
     parser.add_argument("--limit", type=int, default=10)
     parser.add_argument("--region")
+    parser.add_argument("--language")
+    parser.add_argument("--follow-links", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--config")
     parser.add_argument("positional_query", nargs="?", help="Search text (positional)")
@@ -37,6 +39,10 @@ def run_legacy(platform: str, argv: list[str] | None = None) -> int:
     cmd = ["search", platform, query, "--limit", str(args.limit)]
     if args.region:
         cmd.extend(["--region", args.region])
+    if args.language:
+        cmd.extend(["--language", args.language])
+    if args.follow_links:
+        cmd.append("--follow-links")
     if args.dry_run:
         cmd.append("--dry-run")
     if args.config:

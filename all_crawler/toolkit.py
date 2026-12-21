@@ -1,3 +1,5 @@
+"""High-level facade used by the CLI and the MCP server."""
+
 from __future__ import annotations
 
 from all_crawler.config import AppConfig, load_config
@@ -12,7 +14,7 @@ class Toolkit:
         self.registry = registry or AdapterRegistry(self.config)
 
     @classmethod
-    def from_path(cls, path: str | None) -> "Toolkit":
+    def from_path(cls, path: str | None) -> Toolkit:
         return cls(load_config(path))
 
     def adapters(self) -> list[dict[str, str]]:
@@ -44,7 +46,7 @@ class Toolkit:
         )
         return adapter.search(query)
 
-    def fetch(self, platform: str, url: str) -> PageContent | None:
+    def fetch(self, platform: str, url: str) -> PageContent:
         adapter = self.registry.get(platform)
         page = adapter.fetch(url)
         if page is None:

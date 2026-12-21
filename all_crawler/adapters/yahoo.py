@@ -1,15 +1,16 @@
+"""Yahoo HTML adapter (Selenium-rendered results, sitelinks filtered out)."""
+
 from __future__ import annotations
 
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urlencode
 
 from bs4 import BeautifulSoup, Tag
 
-from all_crawler.adapters.base import BaseAdapter
-from all_crawler.browser import PageFetcher, open_fetcher
+from all_crawler.adapters.base import PaginatedSearchAdapter
+from all_crawler.browser import PageFetcher
 from all_crawler.config import AppConfig
-from all_crawler.exceptions import FetchError
-from all_crawler.models import PageContent, SearchQuery, SearchResult
-from all_crawler.text import html_to_text, title_from_link
+from all_crawler.models import SearchQuery, SearchResult
+from all_crawler.text import title_from_link
 
 YAHOO_RESULT_SELECTORS = (
     'a[data-matarget="algo"]',
@@ -21,6 +22,7 @@ YAHOO_RESULT_SELECTORS = (
 
 
 def is_yahoo_sitelink(link: Tag) -> bool:
+    """True when the anchor lives inside a Yahoo sitelink block."""
     target = (link.get("data-matarget") or "").strip().lower()
     if target.startswith("algo-ql") or "sitelink" in target:
         return True
@@ -38,6 +40,7 @@ def is_yahoo_sitelink(link: Tag) -> bool:
 
 
 def parse_yahoo_html(html: str, *, platform: str = "yahoo") -> list[SearchResult]:
+    """Extract main results from a Yahoo SERP snapshot (pure, no network)."""
     soup = BeautifulSoup(html or "", "lxml")
     seen: set[str] = set()
     results: list[SearchResult] = []
@@ -58,9 +61,7 @@ def parse_yahoo_html(html: str, *, platform: str = "yahoo") -> list[SearchResult
                 text_node = parent.select_one("span") or parent.select_one("p")
                 if text_node is not None:
                     snippet = text_node.get_text(" ", strip=True)
-            results.append(
-                SearchResult(platform=platform, title=title or href, url=href, snippet=snippet)
-            )
+            results.append(SearchResult(platform=platform, title=title or href, url=href, snippet=snippet))
         if results:
             break
     return results
@@ -85,12 +86,12 @@ def yahoo_search_url(
     return f"{base_url}?{urlencode(params)}"
 
 
-class YahooAdapter(BaseAdapter):
+class YahooAdapter(PaginatedSearchAdapter):
     name = "yahoo"
+    dry_run_title = "[dry-run] Yahoo search page"
 
     def __init__(self, config: AppConfig, fetcher: PageFetcher | None = None):
-        self.config = config
-        self._fetcher = fetcher
+        super().__init__(config, fetcher)
 
     def planned_urls(self, query: SearchQuery) -> list[str]:
         pages = min(self.config.yahoo.max_pages, max(1, (query.limit + 9) // 10))
@@ -107,51 +108,8 @@ class YahooAdapter(BaseAdapter):
             for page in range(pages)
         ]
 
-    def search(self, query: SearchQuery) -> list[SearchResult]:
-        planned = self.planned_urls(query)
-        if query.dry_run:
-            return [
-                SearchResult(
-                    platform=self.name,
-                    title="[dry-run] Yahoo search page",
-                    url=url,
-                    snippet="No network request was made.",
-                    metadata={"dry_run": True},
-                )
-                for url in planned
-            ]
-        collected: list[SearchResult] = []
-        with open_fetcher(self.config, self._fetcher) as fetcher:
-            for url in planned:
-                html = fetcher.get(url)
-                collected.extend(parse_yahoo_html(html))
-                if len(collected) >= query.limit:
-                    break
-        unique: list[SearchResult] = []
-        seen: set[str] = set()
-        for item in collected:
-            if item.url in seen:
-                continue
-            seen.add(item.url)
-            unique.append(item)
-            if len(unique) >= query.limit:
-                break
-        if query.follow_links or self.config.yahoo.follow_links:
-            unique = self._attach_page_text(unique)
-        return unique
+    def parse_html(self, html: str) -> list[SearchResult]:
+        return parse_yahoo_html(html)
 
-    def _attach_page_text(self, results: list[SearchResult]) -> list[SearchResult]:
-        with open_fetcher(self.config, self._fetcher) as fetcher:
-            for item in results:
-                try:
-                    html = fetcher.get(item.url)
-                except FetchError:
-                    continue
-                item.snippet = html_to_text(html, limit=500)
-        return results
-
-    def fetch(self, url: str) -> PageContent | None:
-        absolute = urljoin(url, url)
-        with open_fetcher(self.config, self._fetcher) as fetcher:
-            html = fetcher.get(absolute)
-        return PageContent(url=absolute, title="", text=html_to_text(html))
+    def follow_links_enabled(self) -> bool:
+        return self.config.yahoo.follow_links

@@ -7,6 +7,7 @@ from all_crawler.exceptions import (
     ConfigError,
     FetchError,
     PluginNotConfigured,
+    QueryError,
 )
 from all_crawler.models import PageContent, SearchQuery, SearchResult
 from all_crawler.toolkit import Toolkit
@@ -20,6 +21,7 @@ __all__ = [
     "FetchError",
     "PageContent",
     "PluginNotConfigured",
+    "QueryError",
     "SearchQuery",
     "SearchResult",
     "Toolkit",

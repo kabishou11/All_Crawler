@@ -1,5 +1,10 @@
-# Copy to config.yaml (gitignored) or pass --config.
-# ${VAR} and ${VAR:-default} are expanded from the environment.
+# Template only — this file is never loaded automatically.
+# Copy to config.yaml (gitignored) or pass --config config.example.yaml.
+# ${VAR} and ${VAR:-default} are expanded from the environment (including inside
+# lists); a missing variable expands to "" unless a default is given.
+# Every key is validated with ConfigError naming the field (CLI exit code 2).
+# Secrets are masked by `all-crawler config` and MCP show_config.
+# See docs/configuration.md for types, ranges, and precedence rules.
 
 output_dir: ./output
 request_delay_seconds: 1.0
@@ -12,6 +17,8 @@ browser:
   window_height: 720
   chrome_binary: null
   chromedriver: null
+  # Only set true in disposable containers; this disables Chrome's sandbox.
+  no_sandbox: false
 
 bing:
   base_url: "https://www.bing.com/search"
@@ -39,6 +46,7 @@ x:
   search_query_id: "tUJgNbJvuiieOXvq7OmHwA"
 
 xhs:
+  # Plugin slot only — no Xiaohongshu crawler or signature assets are bundled.
   enabled: false
   plugin_module: "${ALL_CRAWLER_XHS_PLUGIN_MODULE}"
   plugin_path: "${ALL_CRAWLER_XHS_PLUGIN_PATH}"

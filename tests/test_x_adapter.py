@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 
 import httpx
+import pytest
 
 from all_crawler.adapters.x_twitter import (
     XAdapter,
@@ -57,21 +58,15 @@ def test_api_mode_live_call_mocked(fixtures_dir) -> None:
 def test_api_mode_requires_token() -> None:
     cfg = config_from_mapping({"x": {"mode": "api", "bearer_token": ""}})
     adapter = XAdapter(cfg)
-    try:
+    with pytest.raises(AuthError, match="BEARER"):
         adapter.search(SearchQuery(text="hello", limit=5))
-        assert False, "expected AuthError"
-    except AuthError as exc:
-        assert "BEARER" in str(exc)
 
 
 def test_cookie_mode_requires_user_tokens() -> None:
     cfg = config_from_mapping({"x": {"mode": "cookie"}})
     adapter = XAdapter(cfg)
-    try:
+    with pytest.raises(AuthError):
         adapter.search(SearchQuery(text="hello", limit=5))
-        assert False, "expected AuthError"
-    except AuthError:
-        pass
 
 
 def test_cookie_mode_mocked_graphql(fixtures_dir) -> None:

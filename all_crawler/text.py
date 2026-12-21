@@ -1,3 +1,5 @@
+"""HTML cleaning and title heuristics shared by the Selenium adapters."""
+
 from __future__ import annotations
 
 import re
@@ -25,6 +27,19 @@ _DOMAIN_CRUMBS = re.compile(
     r"(?:www\.)?[a-z0-9.-]+\.[a-z]{2,}(?:\s*[›>]\s*[^\s›>]+)+",
     re.IGNORECASE,
 )
+_SITE_NAME = re.compile(
+    r"\b(foundation|incorporated|inc\.?|ltd\.?|corp\.?|software foundation)\b",
+    re.IGNORECASE,
+)
+
+
+def page_title(html: str, limit: int = 300) -> str:
+    """Return the normalized text of the first ``<title>`` element."""
+    soup = BeautifulSoup(html or "", "lxml")
+    node = soup.find("title")
+    if node is None:
+        return ""
+    return _WHITESPACE.sub(" ", node.get_text(" ", strip=True))[:limit]
 
 
 def html_to_text(html: str, limit: int = 8000) -> str:
@@ -47,17 +62,9 @@ def is_breadcrumb_text(text: str) -> bool:
     value = (text or "").strip()
     if not value:
         return False
-    if "›" in value or value.startswith("http://") or value.startswith("https://"):
+    if "›" in value or value.startswith(("http://", "https://")):
         return True
-    if _DOMAIN_CRUMBS.fullmatch(value) or _URL_WITH_CRUMBS.fullmatch(value):
-        return True
-    return False
-
-
-_SITE_NAME = re.compile(
-    r"\b(foundation|incorporated|inc\.?|ltd\.?|corp\.?|software foundation)\b",
-    re.IGNORECASE,
-)
+    return bool(_DOMAIN_CRUMBS.fullmatch(value) or _URL_WITH_CRUMBS.fullmatch(value))
 
 
 def narrow_title_text(text: str) -> str:
@@ -94,6 +101,11 @@ def _looks_like_site_name(chunk: str) -> bool:
 
 
 def title_from_link(link: Tag) -> str:
+    """Best-effort title for the *main* Yahoo link.
+
+    Yahoo sometimes glues sitelinks or URL breadcrumbs into the same anchor.
+    This keeps the main title and discards breadcrumb children.
+    """
     clone = BeautifulSoup(str(link), "lxml").find("a")
     node: Tag | None = clone if isinstance(clone, Tag) else None
     if node is not None:

@@ -1,0 +1,59 @@
+name: Bug report
+description: Report a reproducible bug in the CLI, library, MCP server, or docs.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for filing a bug! Please remove real tokens, cookies, `.env` contents, and personal data before submitting.
+        Security problems belong in a private advisory, not here: see SECURITY.md.
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope acknowledgement
+      options:
+        - label: This report is about All_Crawler itself (not a request to add out-of-scope platforms, stealth/CAPTCHA bypass, or bundled Xiaohongshu assets).
+          required: true
+        - label: I removed real credentials and private data from logs and snippets.
+          required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Expected vs. actual behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduction steps / command
+      render: shell
+      placeholder: |
+        all-crawler search bing "apache license" --dry-run --limit 2
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `all-crawler --version`.
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and Python version
+      placeholder: "macOS 15, Python 3.12.13"
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`all-crawler doctor --json` output"
+      description: Contains paths and booleans only — never credentials. Remove anything you do not want to share.
+      render: json
+  - type: input
+    id: dry-run
+    attributes:
+      label: Does `--dry-run` reproduce or avoid the issue?
+      placeholder: "e.g. dry-run works; live search fails"
