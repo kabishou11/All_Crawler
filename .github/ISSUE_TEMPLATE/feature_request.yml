@@ -32,4 +32,4 @@ body:
     id: testing
     attributes:
       label: How could this be tested offline?
-      description: Fixtures, injected fetchers, or httpx.MockTransport ideas.
+      description: Fixtures, injected fetchers (StaticFetcher/MappingFetcher), or mock HttpClient ideas.

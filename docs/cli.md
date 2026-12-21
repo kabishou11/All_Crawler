@@ -2,19 +2,19 @@
 
 ```sh
 all-crawler [--config PATH] [--version] COMMAND [ARGS...]
-python -m all_crawler ...        # same CLI
 ```
 
-`--config PATH` is accepted both before and after any subcommand. `--version` prints `0.2.0` (the value of
-`all_crawler.__version__`). Run `all-crawler COMMAND --help` for the argparse summary.
+`--config PATH` is accepted both before and after any subcommand. `--version` prints `0.2.0` (the crate version,
+and nothing else). Run `all-crawler COMMAND --help` for the clap summary; `all-crawler --help` prints the full
+command list; running with no subcommand prints help and exits `0`.
 
 ## Exit codes
 
 | Code | Meaning | Examples |
 | --- | --- | --- |
-| `0` | Success, including `--help`, `--version`, and empty-result runs. | `adapters`, `demo`, `config`, `doctor`, `search ... --dry-run` |
-| `1` | Runtime failure: network/API, auth, missing Chrome, human-check page, unknown adapter, unconfigured plugin. | `search x "q"` without a token, `search xhs "q"` without a plugin |
-| `2` | Usage or configuration error: bad flags, invalid `limit`/query, missing/invalid config file, invalid YAML/config values. | `search bing ""`, `--config missing.yaml`, `search x "q" --since garbage` |
+| `0` | Success, including `--help`, `--version`, no subcommand, and empty-result runs. | `adapters`, `demo`, `config`, `doctor`, `search ... --dry-run` |
+| `1` | Runtime failure: network/API, auth, missing Chrome, human-check page, unknown adapter, unconfigured plugin, output I/O. | `search x "q"` without a token, `search xhs "q"` without a plugin, `fetch x <url>` |
+| `2` | Usage or configuration error: bad flags, invalid `limit`/query, missing/invalid config file, invalid YAML values, unreadable `--queries-file`, `init` refusing to overwrite. | `search bing ""`, `--config missing.yaml`, `search x "q" --since garbage`, `demo --limit 0` |
 
 ## Environment
 
@@ -24,8 +24,8 @@ python -m all_crawler ...        # same CLI
 | `ALL_CRAWLER_X_BEARER_TOKEN` | Used by `config.example.yaml`'s `${ALL_CRAWLER_X_BEARER_TOKEN}` placeholder (X API mode). |
 | `ALL_CRAWLER_X_COOKIE` | Same pattern for X cookie-session mode (`auth_token` + `ct0`). |
 | `ALL_CRAWLER_X_WEB_BEARER` | Same pattern for the X web bearer in cookie mode. |
-| `ALL_CRAWLER_XHS_PLUGIN_MODULE`, `ALL_CRAWLER_XHS_PLUGIN_PATH`, `ALL_CRAWLER_XHS_COOKIE` | Same pattern for the optional Xiaohongshu plugin. |
-| `ALL_CRAWLER_LIVE` | Set to `1` to run opt-in live tests (`pytest`); ignored by the CLI. |
+| `ALL_CRAWLER_XHS_PLUGIN_COMMAND`, `ALL_CRAWLER_XHS_PLUGIN_PATH`, `ALL_CRAWLER_XHS_COOKIE` | Same pattern for the optional Xiaohongshu plugin. |
+| `ALL_CRAWLER_LIVE` | Set to `1` to unlock the opt-in live tests (`cargo test --test live -- --ignored`); ignored by the CLI. |
 
 Environment variables are expanded into YAML values via `${VAR}` / `${VAR:-default}`. A `.env` file in the
 working directory is loaded first (existing process environment wins). See [configuration.md](configuration.md).
@@ -55,11 +55,11 @@ Searches one adapter. `PLATFORM` accepts `bing`, `yahoo`, `x` (alias `twitter`),
 | `--since D` / `--until D` | Bing: both bounds together add `daterange:YYYYMMDD-YYYYMMDD` to the query. X API: mapped to `start_time` / `end_time`; accepts `YYYYMMDD`, `YYYY-MM-DD`, or ISO-8601; invalid values exit `2`. |
 | `--dry-run` | Print planned URLs/endpoints and parameters without any network call, browser launch, or socket. |
 | `--follow-links` | After parsing results, fetch each result page (HTTP(S) only) and attach `<title>` as `metadata.page_title` and page text (first 500 chars) as the snippet. Also enabled by `bing.follow_links` / `yahoo.follow_links`. |
-| `--format table\|json\|csv` | Output format (default `table`). `table` prints numbered rows; `json` prints a JSON array of result objects; `csv` writes a UTF-8 CSV (with header) to stdout. |
-| `--out PATH` | Write results to a file instead of printing them, then print the written path. `.csv` suffix **or** `--format csv` writes CSV (UTF-8 with BOM, `utf-8-sig`); otherwise JSON (pretty, UTF-8). |
+| `--format table\|json\|csv\|jsonl` | Output format (default `table`). `table` prints numbered rows; `json` prints a pretty JSON array; `csv` writes a UTF-8 CSV (with header, CRLF rows) to stdout; `jsonl` prints one compact JSON object per line. |
+| `--out PATH` | Write results to a file instead of printing them, then print the written path. `.csv` suffix **or** `--format csv` writes CSV (UTF-8 with BOM); `.jsonl` suffix **or** `--format jsonl` writes JSONL; otherwise pretty JSON. |
 
-The CSV columns are `platform,title,url,snippet,author,published_at`. JSON output contains `to_dict()` of each
-`SearchResult` (`platform`, `title`, `url`, `snippet`, `author`, `published_at`, `metadata`).
+The CSV columns are `platform,title,url,snippet,author,published_at`. JSON output contains each `SearchResult`
+(`platform`, `title`, `url`, `snippet`, `author`, `published_at`, `metadata`).
 
 ```sh
 all-crawler search bing "open source license" --limit 5 --region US --dry-run
@@ -67,6 +67,7 @@ all-crawler search yahoo "open source license" --limit 5 --language en --dry-run
 all-crawler search x "from:python" --limit 20 --since 2026-01-01 --until 20260131 --dry-run
 all-crawler search bing "apache license" --format json --out output/bing.json
 all-crawler search yahoo "apache license" --format csv --out output/yahoo.csv
+all-crawler search bing "apache license" --format jsonl --out output/bing.jsonl
 all-crawler search xhs "topic" --dry-run
 ```
 
@@ -74,76 +75,102 @@ Notes:
 
 - `--dry-run` titles for Bing/Yahoo are `[dry-run] Bing search page` / `[dry-run] Yahoo search page`; X dry-run
   results include `metadata.params` (API mode) or cookie/web-bearer presence booleans (cookie mode).
-- Runtime search errors print `error: ...` to stderr and exit `1`; `QueryError` (bad limit/text/date) exits `2`.
-- `all-crawler search xhs "topic"` without a configured plugin exits `1`; with `enabled: false` and no plugin
-  module, `--dry-run` returns an explanatory placeholder result instead (see [xhs-plugin.md](xhs-plugin.md)).
+- Runtime search errors print `error: ...` to stderr and exit `1`; query errors (bad limit/text/date) exit `2`.
+- `all-crawler search xhs "topic"` without a configured plugin exits `1`; with no plugin configured at all,
+  `--dry-run` returns an explanatory placeholder result instead (see [xhs-plugin.md](xhs-plugin.md)).
+
+### `all-crawler batch PLATFORM [QUERY...] [options]`
+
+Runs several queries against one platform in a single call. With Bing/Yahoo (and no `--dry-run`) all queries
+share **one** Chrome session instead of relaunching the browser per query. Each returned row carries
+`metadata.query` with the query text it came from.
+
+| Option | Description |
+| --- | --- |
+| `QUERY...` | One or more positional search texts (validated like `search`). |
+| `--queries-file PATH` | Read one query per line; blank lines and `#` comments are skipped. Combined with positional queries (positional first, then file lines). Unreadable file → exit `2`. |
+| `--limit N` | Maximum results **per query** (default `10`), like `search`. |
+| `--limit-total N` | Cap the combined number of rows across all queries (`>= 1`). When the remaining budget is smaller than a query's `--limit`, that query's limit is reduced. |
+| `--region`, `--language`, `--since`, `--until`, `--dry-run`, `--follow-links`, `--format`, `--out` | Same as `search`, applied to every query. |
+
+Validation happens before any browser launches or network calls: no queries at all, an empty query text, a bad
+`--limit`, or `--limit-total < 1` exit `2` without side effects.
+
+```sh
+all-crawler batch bing "apache license" "bsd license" --dry-run
+all-crawler batch yahoo --queries-file topics.txt --limit 20 --format json --out output/yahoo.json
+all-crawler batch bing "rust async" "tokio" --limit-total 15 --format jsonl
+```
+
+### `all-crawler fetch PLATFORM URL [--format table|json] [--out PATH]`
+
+Fetches one HTTP(S) page through a platform adapter and extracts its title and visible text (the same extraction
+used by `--follow-links`). Supported platforms: `bing`, `yahoo`, and a configured `xhs` plugin (reporting is
+search-only). Non-HTTP(S) URLs are refused with an adapter error (exit `1`) before any browser or plugin starts.
+
+| Option | Description |
+| --- | --- |
+| `--format table\|json` | `table` (default) prints `Title: …`, `URL: …`, then the text; `json` prints the `PageContent` object (`url`, `title`, `text`, `metadata`). |
+| `--out PATH` | Write to a file instead of printing (JSON for `--format json`, text for `--format table`), then print the written path. |
+
+```sh
+all-crawler fetch bing https://www.apache.org/licenses/LICENSE-2.0
+all-crawler fetch bing https://www.apache.org/licenses/LICENSE-2.0 --format json --out output/license.json
+```
 
 ### `all-crawler config [--json]`
 
-Shows the fully resolved configuration with **all secrets masked** (`ab***yz`, or `***` when the value is 8
-characters or shorter; empty secrets show as empty). Default output is a flat `key value` table using dotted keys
-(e.g. `browser.no_sandbox`, `x.mode`); `--json` prints the nested object. `source_path` is `null` / `-` when
-built-in defaults are in use.
-
-```sh
-all-crawler config
-all-crawler config --json
-all-crawler --config config.example.yaml config
-```
+Prints the resolved configuration with every secret masked. Default output is a flat, dot-separated key/value
+table (`key` padded to 38 columns); `--json` prints the same object as JSON. `source_path` is `null` when only
+built-in defaults were used.
 
 ### `all-crawler doctor [--json]`
 
-Checks the local environment and prints a readiness report:
+Environment readiness report: runtime version, config source, Chrome and chromedriver discovery (config → PATH →
+standard macOS app paths), and per-adapter readiness. `--json` prints the report object. Never includes secret
+values — only booleans, paths, and short status strings.
 
-- Python version, executable, and `>= 3.10` check;
-- config source (path or `(built-in defaults)`);
-- whether `selenium` and optional `webdriver-manager` are importable;
-- Chrome path detection (`browser.chrome_binary`, then `google-chrome`, `google-chrome-stable`, `chromium`,
-  `chromium-browser`, `chrome` on `PATH`, then standard macOS app paths);
-- `chromedriver` path detection (`browser.chromedriver` or `PATH`);
-- per-adapter readiness: `bing`/`yahoo` need Chrome found; `x` reports API token presence or cookie/web-bearer
-  presence (booleans and the words `present`/`missing` only); `xhs` reports whether a plugin module is configured.
+### `all-crawler demo [--platform bing|yahoo|x|all] [--limit N] [--format table|json|csv|jsonl]`
 
-The report never includes secret values. With `--json` it is a JSON object suitable for bug reports. Human output
-uses `[OK]`, `[!!]`, and `[--]` markers.
+Offline parser demo from fixtures embedded in the binary (no network, no Chrome). `--limit` (default 10, must be
+`>= 1`) trims the rows. `--platform all` (default) chains bing + yahoo + x results.
 
-```sh
-all-crawler doctor
-all-crawler doctor --json
-```
+### `all-crawler init [--path PATH] [--force]`
 
-### `all-crawler demo [--platform bing|yahoo|x|all] [--limit N] [--format table|json|csv]`
-
-Offline parser demo over bundled fixtures in `all_crawler/data/`. It never touches the network, never launches
-Chrome, and needs no config or credentials.
-
-- `--platform` defaults to `all` (`bing` 2 results, `yahoo` 2 results, `x` 2 results = 6 total; `x` includes one
-  API-shaped result and one cookie-GraphQL-shaped result).
-- `--limit N` trims the combined list (`>= 1`, default `10`; a smaller value prints `error: --limit must be >= 1`
-  and exits `2`); fewer results than the limit prints what exists.
-- `--format` supports `table`, `json`, and `csv`.
+Writes a commented starter config to `PATH` (default `config.yaml`) — the same content as
+`config.example.yaml` — and prints the path. Parent directories are created as needed. Refuses to overwrite an
+existing file without `--force` (exit `2`); write failures exit `1`.
 
 ```sh
-all-crawler demo
-all-crawler demo --platform bing --limit 1 --format json
-all-crawler demo --platform x --format csv
+all-crawler init
+all-crawler init --path config.yaml --force
 ```
 
 ### `all-crawler mcp [--config PATH]`
 
-Starts the stdio MCP server (JSON-RPC 2.0, protocol `2024-11-05`). Reads requests from stdin and writes
-`Content-Length`-framed responses to stdout until EOF. A missing/invalid config prints an error and exits `2`.
-See [mcp.md](mcp.md) for the tool schemas and host configuration examples.
+Starts the stdio MCP server. See [mcp.md](mcp.md) for the protocol, tools, and host configuration. A bad config
+exits `2` before the stdio loop starts.
 
-## Legacy wrappers
+## Output formats
 
-`bing_crawler.py` and `yahoo_crawler.py` remain as deprecated thin wrappers around the same CLI:
+| Format | Where | Notes |
+| --- | --- | --- |
+| `table` | stdout | Numbered rows (`index`, `[platform]`, title truncated to 80 chars, URL indented on the next line). Empty input prints `(no results)`. |
+| `json` | stdout / `--out` | Pretty JSON array (2-space indent, UTF-8). Files end with a newline. |
+| `csv` | stdout / `--out` | Header `platform,title,url,snippet,author,published_at`; CRLF rows; files get a UTF-8 BOM (`utf-8-sig` equivalent). |
+| `jsonl` | stdout / `--out` | One compact JSON object per line; files end with a newline. |
 
-```sh
-python bing_crawler.py --query "apache license" --limit 3 --dry-run
-python yahoo_crawler.py "apache license" --dry-run --config config.yaml
-```
+`--out` format selection: CSV wins if `--format csv` **or** the path ends with `.csv` (case-insensitive); JSONL
+wins if `--format jsonl` or the path ends with `.jsonl`; otherwise JSON. All writers create parent directories
+and print the written path.
 
-They accept `--query/-q` (or one positional query), `--limit`, `--region`, `--language`, `--follow-links`,
-`--dry-run`, and `--config`, then call `all-crawler search <platform> ...`. With no query they print help and exit
-`2` with a pointer to the modern command.
+## Exit-code summary by error kind
+
+| Error kind (`CrawlError`) | Exit code | Typical source |
+| --- | --- | --- |
+| `config` | `2` | Bad config file, invalid values, unknown keys, `init` overwrite refusal |
+| `query` | `2` | Empty query, bad `--limit`, invalid `--since`/`--until`, unreadable `--queries-file` |
+| `auth` | `1` | Missing/rejected X bearer or cookie session |
+| `fetch` | `1` | Network failure, 5xx/429, challenge page, WebDriver failure |
+| `adapter` | `1` | Unknown platform, non-HTTP fetch URL, platform without `fetch` |
+| `plugin` | `1` | XHS plugin missing, failed, or refused |

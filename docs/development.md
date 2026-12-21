@@ -2,129 +2,132 @@
 
 ## Requirements
 
-- Python **3.10 or newer** (CI tests 3.10, 3.11, 3.12, 3.13).
-- [uv](https://docs.astral.sh/uv/) for environment and dependency management.
-- Chrome/Chromium only if you want to run live Bing/Yahoo searches. The test suite, `demo`, and `--dry-run` need
-  no browser and no network.
-- Optional: `pillow` (`assets` extra) to regenerate PNG assets from SVG via `scripts/render_assets.py`.
+- Rust **1.75 or newer** (CI tests stable and MSRV 1.75). [rustup](https://rustup.rs/) is the easy path.
+- Chrome/Chromium + a matching `chromedriver` on `PATH` only if you want live Bing/Yahoo searches. The test
+  suite, `demo`, and `--dry-run` need no browser, no driver, and no network.
+- Optional: the `resvg` dev-dependency (already declared) to regenerate PNG assets from SVG via
+  `cargo run --example render_assets`.
 
 ## Setup
 
 ```sh
 git clone https://github.com/kabishou11/All_Crawler.git
 cd All_Crawler
-uv sync --extra dev --extra browser
-uv run all-crawler demo
+cargo build
+cargo run -- demo
 ```
 
-`uv.lock` is committed; `make install` runs `uv sync --extra dev --extra browser`.
+`Cargo.lock` is committed; `make install` runs `cargo build`.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `make help` | List make targets |
-| `make install` | `uv sync --extra dev --extra browser` |
-| `make lint` / `uv run ruff check .` | Ruff (rules `E`, `F`, `I`, `UP`, `B`; line length 120; target py310) |
-| `make test` / `uv run pytest` | Offline suite (live tests skipped unless `ALL_CRAWLER_LIVE=1`) |
-| `make cov` | Coverage gate: branch coverage, `--cov-fail-under=90` |
-| `make build` / `uv build` | Build wheel + sdist into `dist/` |
-| `make demo` | `uv run all-crawler demo` (offline fixtures) |
-| `make doctor` | `uv run all-crawler doctor` |
-| `make clean` | Remove build/test caches and `.coverage`/`htmlcov` |
+| `make install` | `cargo build` |
+| `make lint` | `cargo fmt --check` + `cargo clippy --all-targets -- -D warnings` |
+| `make fmt` | `cargo fmt` (write mode) |
+| `make test` | `cargo test` (offline suite; live tests ignored unless `ALL_CRAWLER_LIVE=1` and `--ignored`) |
+| `make build` | `cargo build --release` |
+| `make assets` | `cargo run --example render_assets` (re-render logo/social PNGs) |
+| `make demo` | `cargo run -- demo` (offline fixtures) |
+| `make doctor` | `cargo run -- doctor` |
+| `make clean` | `cargo clean` |
 
 Useful direct commands:
 
 ```sh
-uv run pytest -q                                   # fast suite
-uv run pytest --cov=all_crawler --cov-report=term-missing --cov-fail-under=90
-uv run ruff check . --output-format concise
-uv lock --check
-uv build
+cargo test -q                                     # fast suite
+cargo test --test x_adapter                       # one integration suite
+cargo test --doc                                  # doc tests
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+cargo build --release
+cargo run --example xhs_local_plugin              # try the plugin protocol by hand
+ALL_CRAWLER_LIVE=1 cargo test --test live -- --ignored   # opt-in live checks
 ```
 
-Current suite: 200+ offline tests, branch coverage around 96% (the gate is 90%).
+Current suite: 134 offline tests across unit + integration targets, plus 2 opt-in live tests.
 
 ## Test layout
 
 | Area | Files |
 | --- | --- |
-| Models & validation | `tests/test_models.py` |
-| Config/YAML/dotenv/masking | `tests/test_config.py`, `tests/test_config_more.py` |
-| Text parsing, titles, challenge detection | `tests/test_text.py`, `tests/test_text_more.py` |
-| Bing/Yahoo parsers and fixtures | `tests/test_bing_parser.py`, `tests/test_yahoo_parser.py`, `tests/test_adapters*.py`, `tests/fixtures/` |
-| X API/cookie adapter | `tests/test_x_adapter.py`, `tests/test_x_more.py` (uses `httpx.MockTransport`) |
-| Browser/Selenium | `tests/test_browser.py`, `tests/test_browser_more.py` (fake driver/wait) |
-| XHS plugin slot | `tests/test_xhs_plugin.py`, `tests/test_xhs_more.py` |
-| Registry/Toolkit | `tests/test_registry.py` |
-| CLI | `tests/test_cli.py`, `tests/test_cli_more.py` |
-| Compat wrappers | `tests/test_compat.py`, `tests/test_compat_more.py` |
-| Doctor/demo | `tests/test_doctor_demo.py` |
-| MCP server | `tests/test_mcp.py`, `tests/test_mcp_more.py` |
-| Output | `tests/test_output.py`, `tests/test_text_more.py` |
-| Policy guards | `tests/test_policy.py` |
-| Live (opt-in) | `tests/test_live.py` — skipped unless `ALL_CRAWLER_LIVE=1` |
+| Models & validation | `src/models.rs` (unit tests) |
+| Config/YAML/dotenv/masking | `src/config.rs` (unit tests) |
+| Text parsing, titles, challenge detection | `src/text.rs` (unit tests) |
+| URL helpers | `src/url_util.rs` (unit tests) |
+| Browser flags / driver errors | `src/browser.rs` (unit tests) |
+| Output rendering / writers | `src/output.rs` (unit tests) |
+| CLI commands, formats, exit codes | `src/cli.rs` (unit tests with injected stdout/stderr) |
+| MCP framing, dispatch, tools | `src/mcp.rs` (unit tests) |
+| Bing/Yahoo parsers and fixtures | `tests/bing_parser.rs`, `tests/yahoo_parser.rs`, `tests/fixtures/` |
+| X API/cookie adapter | `tests/x_adapter.rs` (mock `HttpClient`) |
+| Shared adapters, toolkit, batch | `tests/adapters.rs` |
+| XHS plugin slot & protocol | `tests/xhs_plugin.rs` (real `/bin/sh` child processes) |
+| Doctor/demo | `tests/demo_doctor.rs` |
+| Policy guards | `tests/policy.rs` |
+| Live (opt-in) | `tests/live.rs` — `#[ignore]`d unless `ALL_CRAWLER_LIVE=1` + `--ignored` |
 
 Testing conventions:
 
-- **No network in CI/tests.** Use `StaticFetcher` / `MappingFetcher` (`tests/support.py`) for HTML fetchers and
-  `httpx.MockTransport` for X HTTP calls. Never require real credentials.
+- **No network in CI/tests.** Use `StaticFetcher` / `MappingFetcher` (`tests/common/mod.rs`) for HTML fetchers and
+  the `MockClient` in `tests/x_adapter.rs` for X HTTP calls. Never require real credentials.
 - **Parsers are pure.** Add a minimal HTML/JSON fixture (strip personal data) and assert the exact URLs/titles.
-- **Bundled demo data** in `all_crawler/data/` mirrors `tests/fixtures/{bing_results.html,yahoo_results.html,x_api_search.json,x_graphql_search.json}`;
-  keep them in sync when refreshing fixtures.
-- **CLI tests** call `all_crawler.cli.run([...])` and assert exit codes and `capsys` output.
-- **MCP tests** call `McpServer.handle(...)` and `run_stdio(server=..., stdin=BytesIO(...), stdout=BytesIO(...))`.
-- **Policy tests** (`tests/test_policy.py`) fail if stealth flags or Xiaohongshu signature assets appear, or if
-  `tests/test_live.py` is missing.
+  Test fixtures live in `tests/fixtures/`; the demo embeds copies from `fixtures/demo/` via `include_str!` — keep
+  them in sync when refreshing fixtures.
+- **CLI tests** call `cli::run_with([...], &mut out, &mut err)` and assert exit codes and captured output.
+- **MCP tests** call `McpServer::handle(...)` and `mcp::run_stdio_with(&server, input, output)`.
+- **Plugin tests** write tiny `/bin/sh` scripts to a tempdir and run them through the real child-process
+  protocol (Unix only).
+- **Policy tests** (`tests/policy.rs`) fail if stealth flags or Xiaohongshu signature assets appear, or if
+  `tests/live.rs` is missing.
 
 ## Continuous integration
 
 `.github/workflows/tests.yml` runs on pushes to `main` and on pull requests:
 
-1. **lint** — `uv sync --extra dev`, `uv lock --check`, `uv run ruff check .`.
-2. **test** matrix (Python 3.10–3.13) — `uv sync --extra dev --extra browser`,
-   `uv run pytest --cov=all_crawler --cov-report=term-missing --cov-fail-under=90`.
-3. **build** — `uv build`, then a fresh virtual environment installs the wheel and smokes:
-   `all-crawler --version`, `adapters --json`, `doctor --json`, `demo --format json`,
-   `search bing "apache license" --dry-run --limit 1`, and an MCP `ping` over stdin/stdout.
+1. **lint** — `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`.
+2. **test** matrix (stable and MSRV 1.75) — `cargo test --verbose`.
+3. **build** — `cargo build --release`, then the release binary is smoke-tested:
+   `--version` (must print exactly `0.2.0`), `adapters --json`, `doctor --json`, `demo --format json`,
+   `search bing "apache license" --dry-run --limit 1`, `batch` dry-run, `fetch` with a bad URL (clean failure),
+   `init` + overwrite refusal, and an MCP `ping` + `tools/list` over stdin/stdout.
 
 There is no deploy job, no GitHub Pages, and no site to publish. Live site tests never run in CI.
 
 ## Packaging
 
-- Build backend: `hatchling`. Version is dynamic, read from `all_crawler/__init__.py` (`__version__`). Bump that
-  single value for a release; `pyproject.toml` intentionally has no static version.
-- License metadata uses PEP 639 (`license = "Apache-2.0"`, `license-files = ["LICENSE", "NOTICE", "licenses/*"]`).
-- The wheel contains the `all_crawler` package including `data/` fixtures and `py.typed`. The sdist additionally
-  includes docs, examples, tests, assets, scripts, Makefile, and project docs.
-- Quick local smoke of a built wheel:
+- One crate: `all-crawler` binary + `all_crawler` library, versioned in `Cargo.toml` (single source: the crate
+  version, exposed as `all_crawler::VERSION` and printed by `--version`).
+- `Cargo.lock` is committed for reproducible builds; `include` in `Cargo.toml` packages `src`, `fixtures`,
+  `examples`, `docs`, `assets`, `tests`, licenses, and project docs in the sdist-like publish set.
+- Local smoke of a release build:
 
   ```sh
-  uv build
-  python -m venv /tmp/all-crawler-smoke
-  /tmp/all-crawler-smoke/bin/pip install dist/all_crawler-0.2.0-py3-none-any.whl
-  /tmp/all-crawler-smoke/bin/all-crawler --version
-  /tmp/all-crawler-smoke/bin/all-crawler adapters --json
-  /tmp/all-crawler-smoke/bin/all-crawler demo --platform bing --limit 1
-  /tmp/all-crawler-smoke/bin/all-crawler doctor --json
+  cargo build --release
+  target/release/all-crawler --version
+  target/release/all-crawler adapters --json
+  target/release/all-crawler demo --platform bing --limit 1
+  target/release/all-crawler doctor --json
   ```
 
 ## Regenerating assets
 
-`assets/logo.svg` and `assets/social-preview.svg` are the sources; PNGs are committed. To re-render (needs Pillow):
+`assets/logo.svg` and `assets/social-preview.svg` are the sources; PNGs are committed. To re-render
+(deterministic, offline):
 
 ```sh
-uv sync --extra assets
-uv run python scripts/render_assets.py
+make assets          # cargo run --example render_assets
 ```
 
 ## Release checklist
 
-1. Ensure tests, coverage, ruff, `uv lock --check`, and `uv build` pass.
+1. Ensure `make lint`, `cargo test`, and `cargo build --release` pass, and CI is green on `main`.
 2. Update `CHANGELOG.md`: move `[Unreleased]` entries into the new version section with the date and links.
-3. Bump `__version__` in `all_crawler/__init__.py` (the only place; `pyproject.toml` reads it dynamically).
-4. Commit, tag `vX.Y.Z`, push the tag, and publish a GitHub Release with the wheel/sdist from `dist/`.
-5. Do **not** publish a website, GitHub Pages, or a deploy workflow as part of a release.
+3. Bump `version` in `Cargo.toml` (the only place; `--version` and the MCP serverInfo read it from the crate).
+4. Commit, tag `vX.Y.Z`, and push the tag. A GitHub Release may attach the release binary, but no website,
+   GitHub Pages, or deploy workflow is ever part of a release.
 
 ## Style and scope
 

@@ -17,10 +17,12 @@
 <!-- Paste the commands you ran and their results. -->
 
 ```sh
-uv run ruff check .
-uv run pytest --cov=all_crawler --cov-report=term-missing --cov-fail-under=90
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo build --release
 ```
 
-- [ ] Tests added/updated for behavior changes (offline only; no network, no Chrome required)
+- [ ] Tests added/updated for behavior changes (offline only; no network, no Chrome, no chromedriver required)
 - [ ] No version bump, tag, or release in this PR
 - [ ] Docs updated if user-visible behavior changed (`README.md`, `README.zh-CN.md`, `docs/`, `CHANGELOG.md` under `[Unreleased]`)
