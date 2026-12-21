@@ -1,0 +1,208 @@
+# Troubleshooting
+
+Start with the offline checks — they never touch the network and never print secrets:
+
+```sh
+all-crawler doctor            # human-readable readiness report
+all-crawler doctor --json     # paste into bug reports (contains paths only)
+all-crawler demo              # confirms parsing works without Chrome/network
+all-crawler search bing "apache license" --dry-run --limit 2   # confirms config/args
+```
+
+Exit codes: `0` success, `1` runtime failure (network/auth/Chrome/plugin), `2` usage/config error. See
+[cli.md](cli.md) for the full table.
+
+## Browser and Chrome
+
+### `FetchError: Could not start Chrome...` (exit 1)
+
+Chrome/Chromium or a matching chromedriver is missing or not found.
+
+- Install Chrome or Chromium.
+- If Chrome is in a non-standard place, set `browser.chrome_binary` in config (`--config`).
+- If chromedriver is managed manually, set `browser.chromedriver`; otherwise install the `browser` extra
+  (`pip install -e ".[browser]"` / `uv sync --extra browser`) so `webdriver-manager` can fetch one, or rely on
+  Selenium Manager.
+- Re-run `all-crawler doctor` and check `chrome` / `chromedriver` lines.
+
+### Chrome fails in Docker/CI with sandbox or `/dev/shm` errors
+
+Use the explicit opt-in in **disposable containers only**:
+
+```yaml
+browser:
+  no_sandbox: true
+```
+
+This adds `--no-sandbox` and `--disable-dev-shm-usage`. It is off by default because it removes Chrome's sandbox.
+Never enable it on a normal desktop for everyday browsing.
+
+### `Timed out waiting for search results or a no-results marker`
+
+Bing's ready selectors are `#b_results li.b_algo` (results) or `#b_results li.b_no` (no results). Causes: slow
+network, changed Bing markup, or a page that never reaches either state.
+
+- Increase `browser.timeout_seconds` (default 20, max 600).
+- Try non-headless (`browser.headless: false`) to see what the page shows.
+- Verify with `--dry-run` that the URL is what you expect (query, region, daterange).
+- If Bing changed its markup, that's a parser update (fixtures in `tests/fixtures/`), not something to bypass.
+
+### `The remote page asked for a human check...`
+
+All_Crawler detected an obvious CAPTCHA/verification/access-denied page and stopped. This is intentional; it does
+not solve, outsource, or evade human checks.
+
+- Slow down: lower `limit`, increase `request_delay_seconds`, search fewer pages.
+- Run with `browser.headless: false` and complete the check yourself in the browser window you control.
+- Or wait and try later. Repeatedly hitting the site or adding proxy/stealth tricks is out of scope.
+
+Note: an ordinary "no results" page is **not** treated as a challenge and simply returns zero results.
+
+### Bing results are empty or missing
+
+- A `li.b_no` page is parsed as zero organic results. Try a broader query, remove `--since`/`--until` (Bing only
+  applies `daterange` when both are given), or change region.
+- Sponsored/"recommended for you" blocks and unresolved `bing.com/ck/a` redirects are intentionally skipped.
+- Verify `--region` against `bing.regions` / `--region`; the `cc` parameter comes from the query override or the
+  configured region list.
+
+### Yahoo results look wrong or empty
+
+- Yahoo sitelinks, split titles, and URL breadcrumbs are filtered by `all_crawler/adapters/yahoo.py` and
+  `all_crawler/text.py`. If markup changed, add a minimal fixture and parser test.
+- `--language` maps to `vl=lang_<language>`; `--region` enables `ei=UTF-8&fr2=sa`.
+- Yahoo has no ready-CSS wait beyond `<body>`; slow pages may need a larger `browser.timeout_seconds`.
+
+### Follow-links doesn't add page titles
+
+- Follow-links requires `--follow-links` **or** `bing.follow_links: true` / `yahoo.follow_links: true`.
+- Only HTTP(S) URLs are fetched; pages that fail/timing out are skipped without failing the search.
+- `metadata.page_title` is only set when the page has a non-empty `<title>`. Snippets become the first 500 chars of
+  cleaned page text.
+- It also fetches each result page through the same Chrome session, so it is slower and may trigger rate limits;
+  keep `limit` small and delays polite.
+
+## Configuration and `.env`
+
+### `error: config file not found` (exit 2)
+
+- A path passed with `--config` or set in `ALL_CRAWLER_CONFIG` must exist. Check the path and `~` expansion.
+- With no explicit path, only `./config.yaml` in the current working directory is loaded. **`config.example.yaml`
+  is not loaded automatically** (it is a template). Copy it to `config.yaml` or pass `--config config.example.yaml`.
+
+### `error: could not parse YAML...` / `... must be ...` (exit 2)
+
+- The message names the offending key (e.g. `bing.max_pages must be <= 50`). Fix indentation/types.
+- Sections (`browser`, `bing`, `yahoo`, `x`, `xhs`) must be mappings. Booleans need `true`/`false` (or
+  yes/no/on/off/1/0) — not arbitrary strings.
+- Numeric fields reject booleans, non-finite values, and out-of-range values. `x.mode` must be `api` or `cookie`.
+- `bing.regions` must be a non-empty list (or comma-separated string); `[]`/empty falls back to `["US"]`, while
+  `[""]`/blank-only raises an error.
+
+### Environment variables / `.env` seem ignored
+
+Environment variables only populate config through `${VAR}` or `${VAR:-default}` placeholders inside YAML values
+(including inside lists). A bare `ALL_CRAWLER_X_BEARER_TOKEN` with no config file does nothing because built-in
+defaults have empty tokens. Use `config.example.yaml` (which contains `${...}` placeholders) as `config.yaml` or
+pass `--config config.example.yaml`.
+
+Other checks:
+
+- `.env` is read from the **current working directory**.
+- Existing process environment variables always win over `.env`.
+- The parser supports `export KEY=value`, quotes, inline ` #` comments on unquoted values, and a UTF-8 BOM;
+  malformed lines without `=` are ignored.
+
+### `all-crawler config` shows `***` instead of my token
+
+That's the masking feature: values longer than 8 characters show first/last two characters (`ab***yz`); shorter
+non-empty values show `***`. `--json` masks the same way and `doctor` only prints presence. Never paste real
+secrets into issues.
+
+## X (Twitter)
+
+### `AuthError: X API mode needs ALL_CRAWLER_X_BEARER_TOKEN...`
+
+- Set `x.mode: api`, ensure the config file containing `bearer_token: "${ALL_CRAWLER_X_BEARER_TOKEN}"` is loaded,
+  and set the token in the environment or `.env`.
+- `ALL_CRAWLER_X_BEARER_TOKEN` is the documented placeholder; you can also put the token directly in a local
+  gitignored `config.yaml`.
+
+### `AuthError: X API rejected the bearer token (HTTP 401/403)`
+
+The token is invalid/revoked or lacks access to recent search. Regenerate it in the X developer portal and check
+your app's access level. This project ships no token.
+
+### `FetchError: X API rate limit exceeded (HTTP 429). Rate limit resets at ...`
+
+The message includes the UTC time parsed from `x-rate-limit-reset` when provided. Wait for the window to pass; the
+adapter does not auto-retry or rotate proxies/tokens. Reduce `limit` (and API pagination requests).
+
+### Cookie mode errors (`WEB_BEARER`, rejected session, GraphQL failures)
+
+- `x.mode: cookie` needs `x.cookie` containing both `auth_token` and `ct0` from **your own** logged-in browser
+  session, and `x.web_bearer` copied from that session's `Authorization` header. Never use someone else's cookies.
+- HTTP 401/403 means the cookies/web bearer expired — refresh both from your browser.
+- If GraphQL calls fail while credentials look valid, X likely rotated its query id. Copy the new query id from the
+  failing request in your own DevTools into `x.search_query_id`.
+- Cookie mode fetches a single page; it does not paginate.
+
+### `FetchError: X API returned non-JSON` / `unexpected JSON`
+
+The endpoint returned HTML or non-object JSON (proxy page, error gateway, wrong `x.api_base`). Check network and
+`x.api_base` (default `https://api.twitter.com/2`).
+
+### Invalid `--since` / `--until` (exit 2)
+
+Accepted: `YYYYMMDD`, `YYYY-MM-DD`, or an ISO-8601 timestamp. Both are validated before any HTTP call; invalid dates
+raise `QueryError` and exit `2`.
+
+## Xiaohongshu (`xhs`) plugin slot
+
+- `all-crawler search xhs "topic"` with no plugin → exit `1` with `PluginNotConfigured` help. This is expected: no
+  crawler is bundled. See [xhs-plugin.md](xhs-plugin.md).
+- `all-crawler search xhs "topic" --dry-run` with no plugin → exit `0`, one placeholder result with
+  `metadata.configured: false`.
+- `enabled: true` without `plugin_module` → error even for dry-run. Set `plugin_module` (and `plugin_path` if the
+  module is not on `PYTHONPATH`) or set `enabled: false`.
+- “path looks like a Spider_XHS checkout” → the loader refuses trees with `static/xhs_xray.js`,
+  `apis/xhs_pc_apis.py`, or `xhs_utils/xhs_util.py`. Write your own wrapper; this project will not import that
+  tree.
+- “Could not import XHS plugin” / “must expose create_adapter” / “has no search() method” → check the module name,
+  `plugin_path`, and the plugin contract (`create_adapter(config)` returning an object with callable `search`).
+
+## MCP server
+
+- **No response to a request?** If your message has no `"id"`, it is a JSON-RPC notification and the server
+  intentionally never replies. Add an `id` to get a response.
+- **Nothing on stdout?** Output is `Content-Length: N\r\n\r\n<json>` framed. If you're driving it manually with a
+  pipe, send newline-delimited JSON (supported) or proper frames and read until EOF. Don't write logs to stdout.
+- **Parse error `-32700`** — non-JSON input or bad `Content-Length`; the loop continues to the next message.
+- **Invalid request `-32600`** — message wasn't an object or had a non-string/missing method.
+- **Method not found `-32601`** — only `initialize`, `ping`, `tools/list`, `tools/call` exist.
+- **Invalid params `-32602`** — `tools/call` `params` or `params.arguments` wasn't an object.
+- **Tool failed** — check `result.isError` and the text content (e.g. missing platform/query, limit out of range,
+  missing credentials).
+- **Host can't find `all-crawler`** — use the interpreter path with `args: ["-m", "all_crawler", "mcp"]` or ensure
+  the script is on `PATH`.
+- **`all-crawler mcp` exits 2 on startup** — bad `--config` / `ALL_CRAWLER_CONFIG`; the error is printed to stderr.
+
+See [mcp.md](mcp.md) for schemas, host snippets, and a session example.
+
+## Offline demo and tests
+
+- `all-crawler demo` needs no Chrome, config, or credentials. If it fails, the install is broken (bundled data
+  missing); reinstall the package/wheel.
+- `demo --limit` trims the combined result list. `--platform all` has 6 bundled results total.
+- `pytest` live tests are skipped unless `ALL_CRAWLER_LIVE=1`. Don't set it in CI.
+- If coverage fails locally, run `make cov` and check which lines are missing; the gate is 90%.
+
+## Still stuck?
+
+Open an issue with:
+
+1. the command you ran (no real tokens/cookies),
+2. `all-crawler --version` and `all-crawler doctor --json` output (masked paths only),
+3. expected vs. actual behavior, and whether `--dry-run` works.
+
+Security problems: report privately per [SECURITY.md](../SECURITY.md), not in a public issue.

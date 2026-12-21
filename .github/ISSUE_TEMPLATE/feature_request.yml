@@ -1,0 +1,35 @@
+name: Feature request
+description: Propose a focused improvement within All_Crawler's documented scope.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please read docs/scope-and-non-goals.md first. Requests outside the project's scope will be closed.
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope acknowledgement
+      options:
+        - label: I read docs/scope-and-non-goals.md and this request does not ask for new platforms (Google/Yandex/YouTube/TikTok), CAPTCHA/anti-bot bypass, stealth flags, bundled Xiaohongshu crawler/signature assets, a website, or deploy tooling.
+          required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or learning goal
+      description: What are you trying to do, and why is it hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Describe behavior, affected CLI/config/MCP surfaces, and alternatives considered.
+    validations:
+      required: true
+  - type: textarea
+    id: testing
+    attributes:
+      label: How could this be tested offline?
+      description: Fixtures, injected fetchers, or httpx.MockTransport ideas.
