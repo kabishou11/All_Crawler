@@ -13,66 +13,65 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          enable-cache: true
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install dev dependencies
-        run: uv sync --extra dev
-      - name: Check lockfile
-        run: uv lock --check
-      - name: Ruff
-        run: uv run ruff check .
+          components: rustfmt, clippy
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
 
   test:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        toolchain: ["stable", "1.88"]
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - name: Install toolchain (${{ matrix.toolchain }})
+        uses: dtolnay/rust-toolchain@master
         with:
-          enable-cache: true
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install package with dev and browser extras
-        run: uv sync --extra dev --extra browser
-      - name: Offline tests with coverage gate
-        run: uv run pytest --cov=all_crawler --cov-report=term-missing --cov-fail-under=90
+          toolchain: ${{ matrix.toolchain }}
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Tests (offline; live tests are ignored)
+        run: cargo test --verbose
 
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Build wheel and sdist
-        run: uv build
-      - name: Smoke-test the wheel in a fresh virtualenv
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Release build
+        run: cargo build --release
+      - name: Smoke-test the release binary
         run: |
-          python -m venv /tmp/all-crawler-smoke
-          /tmp/all-crawler-smoke/bin/python -m pip install --upgrade pip
-          /tmp/all-crawler-smoke/bin/pip install dist/*.whl
-          bin=/tmp/all-crawler-smoke/bin/all-crawler
+          bin=target/release/all-crawler
           version="$($bin --version)"
           echo "installed version: $version"
-          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
-          "$bin" adapters --json > /dev/null
-          "$bin" doctor --json > /dev/null
-          "$bin" demo --format json > /dev/null
-          "$bin" search bing "apache license" --dry-run --limit 1 > /dev/null
-          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"ping"}' | "$bin" mcp | grep -q '"result": {}'
+          [ "$version" = "0.2.0" ]
+          $bin adapters --json > /dev/null
+          $bin doctor --json > /dev/null
+          $bin demo --format json > /dev/null
+          $bin search bing "apache license" --dry-run --limit 1 > /dev/null
+          $bin batch bing "apache license" "bsd license" --dry-run --format json > /dev/null
+          $bin fetch bing file:///etc/passwd 2> /dev/null && exit 1 || true
+          tmpdir="$(mktemp -d)"
+          $bin init --path "$tmpdir/config.yaml" > /dev/null
+          $bin init --path "$tmpdir/config.yaml" 2> /dev/null && exit 1 || true
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"ping"}' | $bin mcp | grep -q '"result":{}'
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | $bin mcp | grep -q 'batch_search'
+          echo "smoke test passed"

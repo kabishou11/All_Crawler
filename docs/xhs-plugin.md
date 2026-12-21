@@ -2,110 +2,133 @@
 
 All_Crawler does **not** include a Xiaohongshu crawler.
 
-It does not copy [Spider_XHS](https://github.com/cv-cat/Spider_XHS) or the owner's fork, and it will not import a
-checkout that looks like that project (signature JS under `static/`, `apis/xhs_pc_apis.py`, `xhs_utils/xhs_util.py`,
-and similar). Those trees have no license file, and this toolkit will not ship login bypass, signature cracking, or
-creator-platform upload scripts.
+It does not copy [Spider_XHS](https://github.com/cv-cat/Spider_XHS) or the owner's fork, and it will not run a
+plugin whose path looks like that project (signature JS under `static/`, `apis/xhs_pc_apis.py`,
+`xhs_utils/xhs_util.py`, and similar). Those trees have no license file, and this toolkit will not ship login
+bypass, signature cracking, or creator-platform upload scripts.
 
 What it *does* provide is a narrow, explicit **plugin slot**: if you already have code you are allowed to run, you
-can wire it in as a wrapper module without modifying All_Crawler.
+can wire it in as an external executable without modifying All_Crawler. The protocol is language-agnostic —
+Rust, Python, Go, or a shell script all work.
 
 ## What you can do
 
 1. Export cookies from **your own** logged-in Xiaohongshu session and keep them in `.env`
    (`ALL_CRAWLER_XHS_COOKIE`) or `config.yaml` (`xhs.cookie`). Never commit them.
-2. Write a wrapper module that talks to an API or local tool **you** are allowed to run. A template is
-   [`examples/xhs_local_plugin.py`](../examples/xhs_local_plugin.py).
-3. Expose `create_adapter(config)` that returns an object with:
-   - `search(query: SearchQuery) -> list[SearchResult]` (required);
-   - `fetch(url: str) -> PageContent | None` (optional but recommended).
-4. Point All_Crawler at that wrapper via config or environment variables.
+2. Write an executable that talks to an API or local tool **you** are allowed to run. A reference implementation
+   is [`examples/xhs_local_plugin.rs`](../examples/xhs_local_plugin.rs).
+3. Make it speak the JSON-lines protocol: read **one JSON request line** on stdin, write **one JSON response
+   line** on stdout.
+4. Point All_Crawler at that executable via `xhs.plugin_command`.
 
-## Contract
+## Protocol
 
-```python
-# my_xhs_wrapper.py — code you own and are allowed to run
-from all_crawler.models import PageContent, SearchQuery, SearchResult
+All_Crawler spawns the command, passes your cookie in the environment variable `ALL_CRAWLER_XHS_COOKIE` (and the
+optional `xhs.plugin_path` as `ALL_CRAWLER_XHS_PLUGIN_PATH`), writes one request line to stdin, closes stdin, and
+reads the first non-empty line of stdout.
 
+### Search request
 
-class MyAdapter:
-    name = "xhs"
-
-    def __init__(self, config):
-        self.config = config  # has .xhs.cookie and the rest of AppConfig
-
-    def search(self, query: SearchQuery) -> list[SearchResult]:
-        if query.dry_run:
-            return [
-                SearchResult(
-                    platform="xhs",
-                    title="[dry-run] my XHS client",
-                    url="https://www.xiaohongshu.com/",
-                    snippet="Would call my own authorized client.",
-                    metadata={"cookie_present": bool(self.config.xhs.cookie)},
-                )
-            ]
-        ...  # your code; return SearchResult objects, respect query.limit
-
-    def fetch(self, url: str) -> PageContent | None:
-        ...  # optional
-
-
-def create_adapter(config):
-    return MyAdapter(config)
+```json
+{"action": "search", "query": {
+  "text": "topic", "limit": 10, "region": null, "language": null,
+  "since": null, "until": null, "dry_run": false, "follow_links": false
+}}
 ```
 
-The loader (`all_crawler/adapters/xhs.py`) behaves as follows:
+Response (one line, UTF-8):
 
-- If `xhs.enabled`, `xhs.plugin_module`, and `xhs.plugin_path` are all unset/false → no plugin (`None`).
-- If `plugin_path` is set and exists and contains any Spider_XHS marker
-  (`static/xhs_xray.js`, `apis/xhs_pc_apis.py`, `xhs_utils/xhs_util.py`) → raises `PluginNotConfigured` mentioning
-  `Spider_XHS` and refusing to import the tree.
-- If `enabled` is true but no `plugin_module` is set → raises `PluginNotConfigured` with setup help.
-- Otherwise it prepends `plugin_path` (if any) to `sys.path`, imports `plugin_module`, and calls `create_adapter(config)`.
-  Import errors, a missing factory, or an object without callable `search` raise `PluginNotConfigured`.
-- The plugin runs **in-process** with your user permissions. The marker check is a best-effort refusal, not a
-  sandbox — only install wrappers you trust.
+```json
+{"results": [
+  {"platform": "xhs", "title": "…", "url": "https://www.xiaohongshu.com/…",
+   "snippet": "…", "author": null, "published_at": null, "metadata": {}}
+]}
+```
+
+`results` is required and each item must deserialize into the `SearchResult` shape above (`platform` defaults to
+`xhs`). All_Crawler truncates the list to `query.limit` for you.
+
+### Fetch request
+
+```json
+{"action": "fetch", "url": "https://www.xiaohongshu.com/explore/…"}
+```
+
+Response:
+
+```json
+{"page": {"url": "…", "title": "…", "text": "…", "metadata": {}}}
+```
+
+`page` may be `null` to mean "not found / unsupported".
+
+### Errors
+
+Report failures as an `error` field instead of failing silently:
+
+```json
+{"error": "login required"}
+```
+
+Exit codes are ignored; stderr is included in the error message when no valid JSON line was produced.
 
 ## Configuration
 
 ```yaml
 xhs:
   enabled: true
-  plugin_module: my_xhs_wrapper
-  plugin_path: /home/you/src/my-xhs-wrapper
+  plugin_command: ["/home/you/bin/my-xhs-wrapper", "--verbose"]
+  # string form (whitespace-split) also accepted:
+  # plugin_command: "/home/you/bin/my-xhs-wrapper --verbose"
   cookie: "${ALL_CRAWLER_XHS_COOKIE}"
 ```
 
-Or via `.env` (values only reach the config if the YAML uses `${...}` placeholders; `config.example.yaml` already
-does):
+Prefer the YAML **list** form when any argument contains spaces. Via `.env` (values only reach the config if the
+YAML uses `${...}` placeholders; `config.example.yaml` already does):
 
 ```dotenv
-ALL_CRAWLER_XHS_PLUGIN_MODULE=xhs_local_plugin
-ALL_CRAWLER_XHS_PLUGIN_PATH=/home/you/src/my-xhs-wrapper
+ALL_CRAWLER_XHS_PLUGIN_COMMAND=/home/you/bin/my-xhs-wrapper --verbose
 ALL_CRAWLER_XHS_COOKIE=your_own_cookie_string
 ```
 
-Try the bundled template wrapper outside this repository:
+Try the reference plugin from this repository:
 
 ```sh
-export ALL_CRAWLER_XHS_PLUGIN_MODULE=xhs_local_plugin
-export ALL_CRAWLER_XHS_PLUGIN_PATH="$HOME/src/my-xhs-wrapper"
-cp examples/xhs_local_plugin.py "$ALL_CRAWLER_XHS_PLUGIN_PATH/"
-all-crawler search xhs "topic" --dry-run
+cargo build --example xhs_local_plugin
+all-crawler search xhs "topic" --dry-run   # still offline: dry-run needs no plugin
+cat <<< '{"action":"search","query":{"text":"topic","limit":1}}' \
+  | target/debug/examples/xhs_local_plugin
 ```
 
-The template returns a dry-run placeholder and raises `PluginNotConfigured` for live calls until you implement
-`search()`.
+## Loader behavior (`src/adapters/xhs.rs`)
+
+- If `xhs.enabled`, `xhs.plugin_command`, and `xhs.plugin_path` are all unset/false → no plugin.
+- If `plugin_path` is set, exists, and contains any Spider_XHS marker (`static/xhs_xray.js`,
+  `apis/xhs_pc_apis.py`, `xhs_utils/xhs_util.py`) → plugin error mentioning `Spider_XHS` and refusing to run
+  the tree.
+- If `enabled` is true but no `plugin_command` is set → plugin error with setup help.
+- Otherwise the command runs as a **child process** with your user permissions. Spawn failures, missing output,
+  invalid JSON, missing `results`/`page`, or an `error` field all raise plugin errors that quote the plugin's
+  response tail. `plugin_command` set with `enabled: false` still loads the plugin (the flag only controls the
+  error when nothing is configured).
+- The marker check is a best-effort refusal, not a sandbox — only point `plugin_command` at programs you trust.
 
 ## Behavior when unconfigured
 
-- `all-crawler search xhs "topic" --dry-run` with no plugin configured (`enabled: false`, no module/path) returns
+- `all-crawler search xhs "topic" --dry-run` with no plugin configured (`enabled: false`, no command/path) returns
   one explanatory placeholder with `metadata.configured: false` and exits `0`.
 - `all-crawler search xhs "topic"` (live) with no plugin configured exits `1` with setup instructions.
-- `all-crawler doctor` reports `xhs` readiness as `optional plugin not configured (Xiaohongshu is not bundled)` or
-  `optional plugin module configured: <name>` — never cookies.
-- If `xhs.enabled: true` but no `plugin_module` is set, even `--dry-run` raises `PluginNotConfigured`.
+- `all-crawler fetch xhs <url>` with no plugin configured exits `1` the same way.
+- `all-crawler doctor` reports `xhs` readiness as `optional plugin not configured (Xiaohongshu is not bundled)`
+  or `optional plugin command configured: <program>` — never cookies.
+- If `xhs.enabled: true` but no `plugin_command` is set, even `--dry-run` raises the setup-help error.
+
+## Migrating from the old Python plugin
+
+The Python-era `xhs.plugin_module` (in-process import of `create_adapter`) was removed with the Python
+implementation. Its config key now fails validation with a message pointing at `xhs.plugin_command`. Porting is
+mechanical: wrap your existing module in a tiny executable that reads one JSON line, calls your code, and prints
+one JSON line — `examples/xhs_local_plugin.rs` shows the exact shapes.
 
 ## What this project will not do
 

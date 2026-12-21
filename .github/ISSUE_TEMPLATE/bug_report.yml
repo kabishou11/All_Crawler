@@ -44,8 +44,8 @@ body:
   - type: input
     id: os
     attributes:
-      label: OS and Python version
-      placeholder: "macOS 15, Python 3.12.13"
+      label: OS and Rust toolchain version
+      placeholder: "macOS 15, rustc 1.95.0 (stable)"
   - type: textarea
     id: doctor
     attributes:

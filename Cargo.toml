@@ -1,0 +1,59 @@
+[package]
+name = "all-crawler"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Rust-native toolkit for Bing and Yahoo HTML search, authenticated X lookup, an optional Xiaohongshu plugin slot, a CLI, and a stdio MCP server."
+license = "Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/kabishou11/All_Crawler"
+homepage = "https://github.com/kabishou11/All_Crawler"
+keywords = ["crawler", "bing", "yahoo", "twitter", "mcp", "search"]
+categories = ["command-line-utilities", "web-programming"]
+include = [
+  "/src",
+  "/fixtures",
+  "/assets",
+  "/docs",
+  "/examples",
+  "/licenses",
+  "/tests",
+  "/.github",
+  "/CHANGELOG.md",
+  "/CONTRIBUTING.md",
+  "/LICENSE",
+  "/NOTICE",
+  "/README.md",
+  "/README.zh-CN.md",
+  "/SECURITY.md",
+  "/Makefile",
+  "/.env.example",
+  "/config.example.yaml",
+]
+
+[lib]
+name = "all_crawler"
+path = "src/lib.rs"
+
+[[bin]]
+name = "all-crawler"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4.6", features = ["derive"] }
+csv = "1"
+ego-tree = "0.11"
+percent-encoding = "2"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+scraper = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml = "0.9"
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"
+resvg = "0.45"

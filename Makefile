@@ -1,36 +1,41 @@
-.PHONY: help install lint test cov build demo doctor clean
+.PHONY: help install lint fmt test build assets demo doctor clean
 
 help:
-	@echo "All_Crawler dev targets"
-	@echo "  make install   Install package with dev + browser extras (uv sync)"
-	@echo "  make lint      Run ruff"
-	@echo "  make test      Run the offline pytest suite"
-	@echo "  make cov       Run tests with coverage gate (>= 90%)"
-	@echo "  make build     Build wheel + sdist"
-	@echo "  make demo      Offline parser demo from bundled fixtures"
-	@echo "  make doctor    Check Chrome / credentials readiness (no secrets printed)"
-	@echo "  make clean     Remove build and cache artifacts"
+	@echo "All_Crawler dev targets (Rust)"
+	@echo "  make install   cargo build"
+	@echo "  make lint      cargo fmt --check + clippy -D warnings"
+	@echo "  make fmt       cargo fmt (write mode)"
+	@echo "  make test      cargo test (offline; live tests are --ignored)"
+	@echo "  make build     cargo build --release"
+	@echo "  make assets    re-render logo/social PNGs from the SVGs (resvg)"
+	@echo "  make demo      offline parser demo from bundled fixtures"
+	@echo "  make doctor    check Chrome / credentials readiness (no secrets printed)"
+	@echo "  make clean     cargo clean"
 
 install:
-	uv sync --extra dev --extra browser
+	cargo build
 
 lint:
-	uv run ruff check .
+	cargo fmt --check
+	cargo clippy --all-targets -- -D warnings
+
+fmt:
+	cargo fmt
 
 test:
-	uv run pytest
-
-cov:
-	uv run pytest --cov=all_crawler --cov-report=term-missing --cov-fail-under=90
+	cargo test
 
 build:
-	uv build
+	cargo build --release
+
+assets:
+	cargo run --example render_assets
 
 demo:
-	uv run all-crawler demo
+	cargo run -- demo
 
 doctor:
-	uv run all-crawler doctor
+	cargo run -- doctor
 
 clean:
-	rm -rf dist build .pytest_cache .ruff_cache .coverage htmlcov *.egg-info
+	cargo clean

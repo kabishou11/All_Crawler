@@ -8,7 +8,7 @@
         "ALL_CRAWLER_X_COOKIE": "",
         "ALL_CRAWLER_X_WEB_BEARER": "",
         "ALL_CRAWLER_XHS_COOKIE": "",
-        "ALL_CRAWLER_XHS_PLUGIN_MODULE": ""
+        "ALL_CRAWLER_XHS_PLUGIN_COMMAND": ""
       }
     }
   }
