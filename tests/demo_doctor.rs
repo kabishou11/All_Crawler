@@ -95,10 +95,13 @@ xhs:
 #[test]
 fn doctor_states() {
     // Configured paths that do not exist -> found: false, adapters not ready.
+    // Both lookups are pinned via config so PATH discoveries (e.g. chromedriver
+    // on CI runners) cannot flip the result.
     let dir = tempfile::tempdir().unwrap();
     let cfg = config_from(&format!(
-        "browser:\n  chrome_binary: \"{}\"\nx:\n  mode: api\n  bearer_token: \"\"\n",
-        dir.path().join("no-chrome").display()
+        "browser:\n  chrome_binary: \"{}\"\n  chromedriver: \"{}\"\nx:\n  mode: api\n  bearer_token: \"\"\n",
+        dir.path().join("no-chrome").display(),
+        dir.path().join("no-chromedriver").display()
     ));
     let report = collect_doctor(&cfg);
     assert_eq!(report["chrome"]["found"], false);

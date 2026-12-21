@@ -19,7 +19,7 @@ If a change would require one of those, please don't send the PR. Open an issue 
 
 ## Setup
 
-Requirements: Rust 1.75+ ([rustup](https://rustup.rs/)). Chrome/Chromium + a matching chromedriver are only
+Requirements: Rust 1.88+ ([rustup](https://rustup.rs/)). Chrome/Chromium + a matching chromedriver are only
 needed for live Bing and Yahoo searches; tests and demos never need a browser, driver, or network.
 
 ```sh

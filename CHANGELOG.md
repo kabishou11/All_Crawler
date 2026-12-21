@@ -60,7 +60,7 @@ sites, no new platform claims.
 - **CLI parity kept** — `--config` before/after subcommands, `--version` printing exactly `0.2.0`, exit codes
   `0/1/2` with the same error mapping (config/query → 2; auth/fetch/adapter/plugin → 1), masked `config` table,
   CSV with BOM, `(no results)` table marker, dry-run behavior per adapter.
-- **CI** is Rust: `cargo fmt --check` + `clippy -D warnings` (lint job), tests on stable **and** MSRV 1.75
+- **CI** is Rust: `cargo fmt --check` + `clippy -D warnings` (lint job), tests on stable **and** MSRV 1.88
   (matrix), and a release-build job that smoke-tests `--version`, `adapters --json`, `doctor --json`,
   `demo --format json`, dry-run `search`, `batch`, `fetch` failure handling, `init`, and MCP `ping` +
   `tools/list` over stdio. No deploy job, no Pages.

@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/kabishou11/All_Crawler/actions/workflows/tests.yml"><img src="https://github.com/kabishou11/All_Crawler/actions/workflows/tests.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
-  <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.75%2B-dea584.svg" alt="Rust 1.75+"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.88%2B-dea584.svg" alt="Rust 1.88+"></a>
   <a href="docs/mcp.md"><img src="https://img.shields.io/badge/MCP-stdio-d5472a.svg" alt="MCP stdio"></a>
   <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-offline--first-2b5a86.svg" alt="离线优先测试"></a>
 </p>
@@ -28,7 +28,7 @@ API、面向 Agent 的 stdio **MCP 服务器**，以及一个可选的**小红�
 
 ## 60 秒离线体验
 
-需要 Rust 1.75+（`rustup`）。以下操作不需要 API key、Chrome、chromedriver 和网络：
+需要 Rust 1.88+（`rustup`）。以下操作不需要 API key、Chrome、chromedriver 和网络：
 
 ```sh
 git clone https://github.com/kabishou11/All_Crawler.git

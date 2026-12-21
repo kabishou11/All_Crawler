@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        toolchain: ["stable", "1.75"]
+        toolchain: ["stable", "1.88"]
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain (${{ matrix.toolchain }})

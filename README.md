@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/kabishou11/All_Crawler/actions/workflows/tests.yml"><img src="https://github.com/kabishou11/All_Crawler/actions/workflows/tests.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
-  <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.75%2B-dea584.svg" alt="Rust 1.75+"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.88%2B-dea584.svg" alt="Rust 1.88+"></a>
   <a href="docs/mcp.md"><img src="https://img.shields.io/badge/MCP-stdio-d5472a.svg" alt="MCP stdio"></a>
   <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-offline--first-2b5a86.svg" alt="Offline-first tests"></a>
 </p>
@@ -30,7 +30,7 @@ with a CLI (`all-crawler`), an embeddable library API, a stdio **MCP server** fo
 
 ## 60-second tour (offline)
 
-Requires Rust 1.75+ (`rustup`). No API key, no Chrome, no chromedriver, and no network needed for these:
+Requires Rust 1.88+ (`rustup`). No API key, no Chrome, no chromedriver, and no network needed for these:
 
 ```sh
 git clone https://github.com/kabishou11/All_Crawler.git

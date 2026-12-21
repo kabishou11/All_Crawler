@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Rust **1.75 or newer** (CI tests stable and MSRV 1.75). [rustup](https://rustup.rs/) is the easy path.
+- Rust **1.88 or newer** (CI tests stable and MSRV 1.88). [rustup](https://rustup.rs/) is the easy path.
 - Chrome/Chromium + a matching `chromedriver` on `PATH` only if you want live Bing/Yahoo searches. The test
   suite, `demo`, and `--dry-run` need no browser, no driver, and no network.
 - Optional: the `resvg` dev-dependency (already declared) to regenerate PNG assets from SVG via
@@ -88,7 +88,7 @@ Testing conventions:
 `.github/workflows/tests.yml` runs on pushes to `main` and on pull requests:
 
 1. **lint** — `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`.
-2. **test** matrix (stable and MSRV 1.75) — `cargo test --verbose`.
+2. **test** matrix (stable and MSRV 1.88) — `cargo test --verbose`.
 3. **build** — `cargo build --release`, then the release binary is smoke-tested:
    `--version` (must print exactly `0.2.0`), `adapters --json`, `doctor --json`, `demo --format json`,
    `search bing "apache license" --dry-run --limit 1`, `batch` dry-run, `fetch` with a bad URL (clean failure),
