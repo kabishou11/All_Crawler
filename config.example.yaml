@@ -47,7 +47,10 @@ x:
 
 xhs:
   # Plugin slot only — no Xiaohongshu crawler or signature assets are bundled.
+  # plugin_command is an external executable (YAML list, or whitespace-split
+  # string) that speaks the JSON-lines plugin protocol on stdin/stdout. See
+  # docs/xhs-plugin.md. Prefer a YAML list when an argument contains spaces.
   enabled: false
-  plugin_module: "${ALL_CRAWLER_XHS_PLUGIN_MODULE}"
+  plugin_command: "${ALL_CRAWLER_XHS_PLUGIN_COMMAND}"
   plugin_path: "${ALL_CRAWLER_XHS_PLUGIN_PATH}"
   cookie: "${ALL_CRAWLER_XHS_COOKIE}"

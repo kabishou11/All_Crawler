@@ -9,26 +9,16 @@ config.json
 .secrets/
 cookies/
 
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.egg-info/
-.eggs/
-build/
-dist/
-.venv/
-venv/
-.pytest_cache/
-.coverage
-htmlcov/
-.mypy_cache/
-.ruff_cache/
+# Rust
+/target/
+Cargo.lock.bak
+*.rustc_info.json
 
 # Runtime output from crawlers
 output/
 visited_urls*.txt
 *_results.csv
+*_results.jsonl
 page_source.html
 
 # Editors / OS
