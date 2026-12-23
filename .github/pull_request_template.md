@@ -19,6 +19,7 @@
 ```sh
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 cargo test
 cargo build --release
 ```

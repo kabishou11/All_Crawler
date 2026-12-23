@@ -3,7 +3,7 @@
 help:
 	@echo "All_Crawler dev targets (Rust)"
 	@echo "  make install   cargo build"
-	@echo "  make lint      cargo fmt --check + clippy -D warnings"
+	@echo "  make lint      cargo fmt --check + clippy -D warnings + rustdoc -D warnings"
 	@echo "  make fmt       cargo fmt (write mode)"
 	@echo "  make test      cargo test (offline; live tests are --ignored)"
 	@echo "  make build     cargo build --release"
@@ -18,6 +18,7 @@ install:
 lint:
 	cargo fmt --check
 	cargo clippy --all-targets -- -D warnings
+	RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 
 fmt:
 	cargo fmt
