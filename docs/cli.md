@@ -4,9 +4,10 @@
 all-crawler [--config PATH] [--version] COMMAND [ARGS...]
 ```
 
-`--config PATH` is accepted both before and after any subcommand. `--version` prints `0.2.0` (the crate version,
-and nothing else). Run `all-crawler COMMAND --help` for the clap summary; `all-crawler --help` prints the full
-command list; running with no subcommand prints help and exits `0`.
+`--config PATH` and `--version` are accepted both before and after any subcommand. `--version` prints `0.2.0`
+(the crate version, and nothing else) and exits `0` without loading configuration. Run
+`all-crawler COMMAND --help` for the clap summary; `all-crawler --help` prints the full command list; running
+with no subcommand prints help and exits `0`.
 
 ## Exit codes
 
@@ -88,7 +89,7 @@ share **one** Chrome session instead of relaunching the browser per query. Each 
 | Option | Description |
 | --- | --- |
 | `QUERY...` | One or more positional search texts (validated like `search`). |
-| `--queries-file PATH` | Read one query per line; blank lines and `#` comments are skipped. Combined with positional queries (positional first, then file lines). Unreadable file → exit `2`. |
+| `--queries-file PATH` | Read one query per line (UTF-8; a leading BOM is stripped); blank lines and `#` comments are skipped. Combined with positional queries (positional first, then file lines). Unreadable file → exit `2`. |
 | `--limit N` | Maximum results **per query** (default `10`), like `search`. |
 | `--limit-total N` | Cap the combined number of rows across all queries (`>= 1`). When the remaining budget is smaller than a query's `--limit`, that query's limit is reduced. |
 | `--region`, `--language`, `--since`, `--until`, `--dry-run`, `--follow-links`, `--format`, `--out` | Same as `search`, applied to every query. |

@@ -39,8 +39,8 @@ sites, no new platform claims.
   session, navigates, waits for `body` + ready CSS selectors, reads source/title, rejects challenge pages, and
   tears everything down on drop. No Selenium, no webdriver-manager, no runtime downloads.
 - **Injectable transports as traits** — `PageFetcher` (browser HTML) and `HttpClient` (X API/GraphQL) so the
-  134-test offline suite exercises real pagination, parsing, and error paths without a browser, driver, or
-  network.
+  137-test offline suite (including a crate-level doctest) exercises real pagination, parsing, and error paths
+  without a browser, driver, or network.
 - **Asset renderer in Rust** — `examples/render_assets.rs` rasterizes the committed SVGs to PNG via `resvg`
   (`make assets`), replacing `scripts/render_assets.py` + Pillow.
 - **Reference XHS plugin** — `examples/xhs_local_plugin.rs` implements the JSON-lines plugin protocol; the
@@ -69,6 +69,10 @@ sites, no new platform claims.
   `clean`).
 - **Doctor** reports the Rust runtime (name/version/executable) and WebDriver readiness instead of
   Python/Selenium/webdriver-manager rows; it still never prints secret values.
+- **Polish pass** — `--version` is a global clap flag accepted before or after any subcommand (still printing
+  exactly `0.2.0`), optional query filters (`--region`/`--language`/`--since`/`--until`) are trimmed, and
+  `--queries-file` strips a UTF-8 BOM. The crate-level example is a runnable doctest, and CI/`make lint` also
+  build rustdoc with `-D warnings`.
 - Earlier-unreleased Python hardening (shared pagination engine, follow-links, config validation, dotenv
   parser, masking, MCP notification/error semantics, policy tests, offline demo) carried over into the Rust
   implementation and is covered by the new suite.

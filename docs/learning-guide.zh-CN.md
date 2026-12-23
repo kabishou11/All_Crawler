@@ -172,7 +172,7 @@ cargo run -- demo
 ## 6. 常用命令
 
 ```sh
-make lint        # cargo fmt --check + clippy -D warnings
+make lint        # cargo fmt --check + clippy -D warnings + rustdoc -D warnings
 make fmt         # cargo fmt
 make test        # 离线 cargo test
 make demo        # 离线解析演示

@@ -228,8 +228,8 @@ See [mcp.md](mcp.md) for schemas, host snippets, and a session example.
 - `demo --limit` trims the combined result list. `--platform all` has 6 bundled results total.
 - Live tests are `#[ignore]`d; run them only deliberately with
   `ALL_CRAWLER_LIVE=1 cargo test --test live -- --ignored`. Don't set the variable in CI.
-- Build/lint problems: `cargo fmt`, `cargo clippy --all-targets -- -D warnings` must both be clean before
-  committing.
+- Build/lint problems: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, and
+  `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` must all be clean before committing.
 
 ## Still stuck?
 

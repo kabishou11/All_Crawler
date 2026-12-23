@@ -78,12 +78,12 @@ flowchart LR
 | `src/demo.rs` | Offline parser demo over `include_str!`-embedded fixtures. |
 | `src/doctor.rs` | Environment readiness report (never secrets). |
 | `src/mcp.rs` | JSON-RPC 2.0 / MCP `2024-11-05` stdio server: framing, method dispatch, six tools. |
-| `src/cli.rs` | clap CLI: subcommands, exit codes, `--version` printing exactly `0.2.0`, output formats, `init`/`batch`/`fetch`. |
+| `src/cli.rs` | clap CLI: subcommands, exit codes, global `--version` printing exactly `0.2.0`, output formats, `init`/`batch`/`fetch`. |
 
 ## Request flow (a Bing search)
 
-1. `cli.rs` parses arguments (clap), intercepts `--version`, and loads config through `Toolkit::from_path`
-   (`.env` → `--config`/`ALL_CRAWLER_CONFIG`/`./config.yaml` → `${VAR}` expansion).
+1. `cli.rs` parses arguments (clap), handles the global `--version` flag before dispatch, and loads config
+   through `Toolkit::from_path` (`.env` → `--config`/`ALL_CRAWLER_CONFIG`/`./config.yaml` → `${VAR}` expansion).
 2. `SearchQuery::new` validates text and `limit`; builder methods attach region/language/dates/flags.
 3. `Toolkit::search` resolves the platform through `AdapterRegistry` (aliases included) and calls
    `BingAdapter::search`.
@@ -132,8 +132,9 @@ server converts tool failures into `isError` results instead of protocol errors.
 
 - **Rust-native rewrite, zero Python.** One `cargo build` produces the binary; the library, CLI, and MCP server
   share one crate. Tests are offline-first with injectable fakes (`PageFetcher`, `HttpClient`).
-- **Injectable side effects.** Browser and HTTP access live behind small traits so the offline test suite (134
-  tests) exercises real pagination/parsing logic without a browser, driver, or network.
+- **Injectable side effects.** Browser and HTTP access live behind small traits so the offline test suite (137
+  tests, including a crate-level doctest) exercises real pagination/parsing logic without a browser, driver, or
+  network.
 - **Deterministic planning.** Planned URLs are computed up front and pure — that is what makes `--dry-run`
   trustworthy and testable.
 - **No stealth, ever.** Chrome arguments are generated from config in one function
