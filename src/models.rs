@@ -82,10 +82,11 @@ impl SearchQuery {
 }
 
 fn non_empty(value: String) -> Option<String> {
-    if value.is_empty() {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
         None
     } else {
-        Some(value)
+        Some(trimmed.to_string())
     }
 }
 
@@ -200,9 +201,24 @@ mod tests {
         assert_eq!(query.limit, 5);
         assert_eq!(query.clone().region("").region, None);
         assert_eq!(
-            query.clone().region("US").language("en").region.as_deref(),
+            query
+                .clone()
+                .region("  US  ")
+                .language(" en ")
+                .region
+                .as_deref(),
             Some("US")
         );
+        assert_eq!(
+            query
+                .clone()
+                .since(" 2026-01-01 ")
+                .until("  ")
+                .since
+                .as_deref(),
+            Some("2026-01-01")
+        );
+        assert_eq!(query.clone().language("   ").language, None);
         assert_eq!(query.clone().since("2026-01-01").until("").until, None);
         assert!(SearchQuery::new("   ", 5)
             .unwrap_err()
