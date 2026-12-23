@@ -111,7 +111,7 @@ all-crawler init [--path config.yaml] [--force]
 all-crawler mcp                      # stdio MCP 服务器
 ```
 
-- `--config PATH` 可放在子命令**之前或之后**。
+- `--config PATH` 与 `--version` 可放在子命令**之前或之后**；`--version` 精确输出 `0.2.0`。
 - 退出码：`0` 成功/帮助，`1` 运行时失败（网络、鉴权、Chrome、插件），`2` 用法/配置错误。
 - `--format` 支持 `table`、`json`、`csv`、`jsonl`（search/batch/demo）；`--out PATH` 写文件（按 `.csv`/`.jsonl`
   后缀识别格式；CSV 为带 BOM 的 UTF-8）并打印路径。
@@ -210,15 +210,15 @@ xhs:
 
 ## 测试、CI 与质量
 
-- **离线优先**：134 个测试全部离线运行（夹具通过 `include_str!` 内嵌）。真实网络测试需显式开启：
+- **离线优先**：137 个测试（单元、集成与一个 doctest）全部离线运行（夹具通过 `include_str!` 内嵌）。真实网络测试需显式开启：
   `ALL_CRAWLER_LIVE=1 cargo test --test live -- --ignored`。
-- **CI**（GitHub Actions）：`cargo fmt --check`、`clippy -D warnings`、stable 与 MSRV 双档测试、release 构建 +
-  二进制冒烟（`--version`、`adapters --json`、`doctor --json`、`demo --format json`、dry-run 搜索、MCP ping）。没有部署步骤。
+- **CI**（GitHub Actions）：`cargo fmt --check`、`clippy -D warnings`、`rustdoc -D warnings`、stable 与 MSRV 双档测试、
+  release 构建 + 二进制冒烟（`--version`、`adapters --json`、`doctor --json`、`demo --format json`、dry-run 搜索、MCP ping）。没有部署步骤。
 - **策略守卫即测试**：禁止 XHS 签名资产、禁止 stealth/CDP 字符串、live 测试保持显式开启。
 
 ```sh
 make test       # cargo test
-make lint       # cargo fmt --check + clippy -D warnings
+make lint       # cargo fmt --check + clippy -D warnings + rustdoc -D warnings
 make demo       # 离线解析演示
 make doctor     # 环境就绪检查
 ```

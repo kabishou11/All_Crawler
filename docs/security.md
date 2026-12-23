@@ -84,8 +84,8 @@ flowchart LR
   tracks the `cargo` ecosystem.
 - The WebDriver client has no third-party driver-manager: nothing downloads executables at runtime except
   launching the `chromedriver` you installed.
-- CI (GitHub Actions) runs `cargo fmt --check`, `clippy -D warnings`, and the offline test suite on stable and
-  MSRV before any merge.
+- CI (GitHub Actions) runs `cargo fmt --check`, `clippy -D warnings`, a `rustdoc -D warnings` doc build, and the
+  offline test suite on stable and MSRV before any merge.
 
 ## Out of scope
 

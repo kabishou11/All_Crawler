@@ -37,7 +37,7 @@ cargo test                     # offline test suite
 | Command | Purpose |
 | --- | --- |
 | `make install` / `cargo build` | Build the binary and library |
-| `make lint` | `cargo fmt --check` + `cargo clippy --all-targets -- -D warnings` |
+| `make lint` | `cargo fmt --check` + `cargo clippy --all-targets -- -D warnings` + `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` |
 | `make fmt` / `cargo fmt` | Format the code |
 | `make test` / `cargo test` | Offline suite (live tests ignored unless `ALL_CRAWLER_LIVE=1` + `--ignored`) |
 | `make build` / `cargo build --release` | Optimized build |
@@ -100,6 +100,7 @@ has no secrets, only small synthetic samples).
   ```sh
   cargo fmt --check
   cargo clippy --all-targets -- -D warnings
+  RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
   cargo test
   cargo build --release
   ```
@@ -117,7 +118,8 @@ has no secrets, only small synthetic samples).
 ## Code style
 
 - Idiomatic Rust, edition 2021; `cargo fmt` is the formatting authority (CI enforces `--check`).
-- `clippy` must be clean (`-D warnings`) for all targets, including tests and examples.
+- `clippy` must be clean (`-D warnings`) for all targets, including tests and examples; `cargo doc` must build
+  without warnings and the crate-level doctest in `src/lib.rs` must keep passing.
 - Comments explain *why* (a safety boundary, a site quirk, a non-obvious fallback), not *what*.
 - Keep dependencies minimal; justify new runtime dependencies in the PR (dev-dependencies for examples/tests are
   still dependencies — argue for them too).

@@ -25,7 +25,7 @@ cargo run -- demo
 | --- | --- |
 | `make help` | List make targets |
 | `make install` | `cargo build` |
-| `make lint` | `cargo fmt --check` + `cargo clippy --all-targets -- -D warnings` |
+| `make lint` | `cargo fmt --check` + `cargo clippy --all-targets -- -D warnings` + `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` |
 | `make fmt` | `cargo fmt` (write mode) |
 | `make test` | `cargo test` (offline suite; live tests ignored unless `ALL_CRAWLER_LIVE=1` and `--ignored`) |
 | `make build` | `cargo build --release` |
@@ -42,18 +42,20 @@ cargo test --test x_adapter                       # one integration suite
 cargo test --doc                                  # doc tests
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 cargo build --release
 cargo run --example xhs_local_plugin              # try the plugin protocol by hand
 ALL_CRAWLER_LIVE=1 cargo test --test live -- --ignored   # opt-in live checks
 ```
 
-Current suite: 134 offline tests across unit + integration targets, plus 2 opt-in live tests.
+Current suite: 137 offline tests across unit, integration, and doc tests, plus 2 opt-in live tests.
 
 ## Test layout
 
 | Area | Files |
 | --- | --- |
 | Models & validation | `src/models.rs` (unit tests) |
+| Crate-level example | `src/lib.rs` (dry-run doctest) |
 | Config/YAML/dotenv/masking | `src/config.rs` (unit tests) |
 | Text parsing, titles, challenge detection | `src/text.rs` (unit tests) |
 | URL helpers | `src/url_util.rs` (unit tests) |
@@ -87,7 +89,8 @@ Testing conventions:
 
 `.github/workflows/tests.yml` runs on pushes to `main` and on pull requests:
 
-1. **lint** — `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`.
+1. **lint** — `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and a
+   `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` doc build.
 2. **test** matrix (stable and MSRV 1.88) — `cargo test --verbose`.
 3. **build** — `cargo build --release`, then the release binary is smoke-tested:
    `--version` (must print exactly `0.2.0`), `adapters --json`, `doctor --json`, `demo --format json`,

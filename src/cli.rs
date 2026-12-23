@@ -75,6 +75,12 @@ impl DemoPlatform {
 struct Cli {
     #[arg(long, global = true, value_name = "PATH", help = CONFIG_HELP)]
     config: Option<String>,
+    #[arg(
+        long = "version",
+        global = true,
+        help = "Print the crate version and exit"
+    )]
+    print_version: bool,
     #[command(subcommand)]
     command: Option<Commands>,
 }
@@ -205,9 +211,17 @@ struct BatchArgs {
         help = "Yahoo language code (vl=lang_<code>)"
     )]
     language: Option<String>,
-    #[arg(long, value_name = "DATE", help = "Start bound")]
+    #[arg(
+        long,
+        value_name = "DATE",
+        help = "Start bound: YYYYMMDD (Bing daterange) or YYYY-MM-DD / ISO-8601 (X API start_time)"
+    )]
     since: Option<String>,
-    #[arg(long, value_name = "DATE", help = "End bound")]
+    #[arg(
+        long,
+        value_name = "DATE",
+        help = "End bound: YYYYMMDD (Bing daterange) or YYYY-MM-DD / ISO-8601 (X API end_time)"
+    )]
     until: Option<String>,
     #[arg(long, help = "Print planned requests; no network calls")]
     dry_run: bool,
@@ -282,23 +296,6 @@ fn print_error(err: &mut dyn Write, message: &str, code: i32) -> i32 {
 
 fn print_crawl_error(err: &mut dyn Write, error: &CrawlError) -> i32 {
     print_error(err, &error.to_string(), error.exit_code())
-}
-
-/// True when `--version` appears before any subcommand (top-level flag only).
-fn wants_version(args: &[String]) -> bool {
-    let mut index = 0;
-    while index < args.len() {
-        let arg = args[index].as_str();
-        match arg {
-            "--version" => return true,
-            "--help" | "-h" => return false,
-            "--config" => index += 2,
-            value if value.starts_with("--config=") => index += 1,
-            value if value.starts_with('-') => index += 1,
-            _ => break,
-        }
-    }
-    false
 }
 
 fn load_toolkit(config_path: Option<&str>, err: &mut dyn Write) -> Result<Toolkit, i32> {
@@ -398,6 +395,7 @@ fn display_value(value: &Value) -> String {
 fn read_queries_file(path: &str) -> std::io::Result<Vec<String>> {
     let resolved = expand_tilde(path);
     let content = fs::read_to_string(resolved)?;
+    let content = content.strip_prefix('\u{feff}').unwrap_or(&content);
     Ok(content
         .lines()
         .map(str::trim)
@@ -624,11 +622,6 @@ fn dispatch(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
 
 /// Run the CLI with explicit arguments and output streams (used by tests).
 pub fn run_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
-    if wants_version(args) {
-        let _ = writeln!(out, "{VERSION}");
-        let _ = out.flush();
-        return EXIT_OK;
-    }
     let parsed =
         Cli::try_parse_from(std::iter::once("all-crawler".to_string()).chain(args.iter().cloned()));
     let cli = match parsed {
@@ -645,6 +638,11 @@ pub fn run_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i3
             return EXIT_OK;
         }
     };
+    if cli.print_version {
+        let _ = writeln!(out, "{VERSION}");
+        let _ = out.flush();
+        return EXIT_OK;
+    }
     let code = dispatch(cli, out, err);
     let _ = out.flush();
     let _ = err.flush();
@@ -707,6 +705,21 @@ mod tests {
             let (code, out, _) = run_cli(&[command, "--help"]);
             assert_eq!(code, 0, "{command} --help failed");
             assert!(!out.is_empty());
+        }
+    }
+
+    #[test]
+    fn version_flag_works_before_and_after_subcommands() {
+        for args in [
+            &["--version"][..],
+            &["--config", "missing.yaml", "--version"][..],
+            &["search", "bing", "cats", "--version"][..],
+            &["config", "--config", "missing.yaml", "--version"][..],
+        ] {
+            let (code, out, err) = run_cli(args);
+            assert_eq!(code, 0, "{args:?}");
+            assert_eq!(out, "0.2.0\n", "{args:?}");
+            assert!(err.is_empty(), "{args:?}");
         }
     }
 
@@ -934,6 +947,42 @@ mod tests {
         let (code, _, err) = run_cli(&["batch", "bing", "  ", "--dry-run"]);
         assert_eq!(code, 2);
         assert!(err.contains("query text is required"));
+    }
+
+    #[test]
+    fn queries_file_strips_bom_and_handles_crlf() {
+        let dir = tempfile::tempdir().unwrap();
+        let queries_file = dir.path().join("queries-bom.txt");
+        fs::write(&queries_file, "\u{feff}cats\r\n# comment\r\ndogs\r\n").unwrap();
+        let (code, out, _) = run_cli(&[
+            "batch",
+            "bing",
+            "--queries-file",
+            queries_file.to_str().unwrap(),
+            "--dry-run",
+            "--limit",
+            "1",
+            "--format",
+            "json",
+        ]);
+        assert_eq!(code, 0);
+        let payload: Value = serde_json::from_str(&out).unwrap();
+        let items = payload.as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["metadata"]["query"], "cats");
+        assert_eq!(items[1]["metadata"]["query"], "dogs");
+
+        let empty = dir.path().join("empty.txt");
+        fs::write(&empty, "\u{feff}# only comments\n\n").unwrap();
+        let (code, _, err) = run_cli(&[
+            "batch",
+            "bing",
+            "--queries-file",
+            empty.to_str().unwrap(),
+            "--dry-run",
+        ]);
+        assert_eq!(code, 2);
+        assert!(err.contains("at least one query"));
     }
 
     #[test]
