@@ -139,7 +139,6 @@ impl Toolkit {
             prepared.push(query);
         }
         let canonical = self.registry.resolve(platform)?;
-        let _ = self.registry.get(platform)?;
         let needs_browser = matches!(canonical.as_str(), "bing" | "yahoo")
             && !options.dry_run
             && self.fetcher_override.is_none();
