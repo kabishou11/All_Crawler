@@ -78,11 +78,11 @@ flowchart LR
 | `src/demo.rs` | Offline parser demo over `include_str!`-embedded fixtures. |
 | `src/doctor.rs` | Environment readiness report (never secrets). |
 | `src/mcp.rs` | JSON-RPC 2.0 / MCP `2024-11-05` stdio server: framing, method dispatch, six tools. |
-| `src/cli.rs` | clap CLI: subcommands, exit codes, global `--version` printing exactly `0.2.0`, output formats, `init`/`batch`/`fetch`. |
+| `src/cli.rs` | clap CLI: subcommands, exit codes, global `--version` printing exactly `0.2.0` (even with missing subcommand args), output formats (explicit `--format` wins over `--out` suffix), `init`/`batch`/`fetch`. |
 
 ## Request flow (a Bing search)
 
-1. `cli.rs` parses arguments (clap), handles the global `--version` flag before dispatch, and loads config
+1. `cli.rs` parses arguments (clap), short-circuits the global `--version` flag before dispatch, and loads config
    through `Toolkit::from_path` (`.env` → `--config`/`ALL_CRAWLER_CONFIG`/`./config.yaml` → `${VAR}` expansion).
 2. `SearchQuery::new` validates text and `limit`; builder methods attach region/language/dates/flags.
 3. `Toolkit::search` resolves the platform through `AdapterRegistry` (aliases included) and calls
@@ -95,8 +95,8 @@ flowchart LR
 6. `parse_bing_html` extracts organic results (skips ads/answers, unwraps `/ck/a` redirects, cite fallback);
    `should_stop` ends pagination on a no-results page.
 7. `dedupe_and_limit` trims to unique URLs up to `limit`; optional follow-links attach `metadata.page_title`.
-8. `cli.rs` renders table/JSON/CSV/JSONL to stdout or a file (extension detection), and maps `CrawlError` to exit
-   codes `1`/`2`.
+8. `cli.rs` renders table/JSON/CSV/JSONL to stdout or a file (explicit `--format` wins over `--out` suffix
+   detection), and maps `CrawlError` to exit codes `1`/`2`.
 
 ## The WebDriver client
 
@@ -132,7 +132,7 @@ server converts tool failures into `isError` results instead of protocol errors.
 
 - **Rust-native rewrite, zero Python.** One `cargo build` produces the binary; the library, CLI, and MCP server
   share one crate. Tests are offline-first with injectable fakes (`PageFetcher`, `HttpClient`).
-- **Injectable side effects.** Browser and HTTP access live behind small traits so the offline test suite (137
+- **Injectable side effects.** Browser and HTTP access live behind small traits so the offline test suite (140
   tests, including a crate-level doctest) exercises real pagination/parsing logic without a browser, driver, or
   network.
 - **Deterministic planning.** Planned URLs are computed up front and pure — that is what makes `--dry-run`

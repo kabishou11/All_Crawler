@@ -39,7 +39,7 @@ sites, no new platform claims.
   session, navigates, waits for `body` + ready CSS selectors, reads source/title, rejects challenge pages, and
   tears everything down on drop. No Selenium, no webdriver-manager, no runtime downloads.
 - **Injectable transports as traits** — `PageFetcher` (browser HTML) and `HttpClient` (X API/GraphQL) so the
-  137-test offline suite (including a crate-level doctest) exercises real pagination, parsing, and error paths
+  140-test offline suite (including a crate-level doctest) exercises real pagination, parsing, and error paths
   without a browser, driver, or network.
 - **Asset renderer in Rust** — `examples/render_assets.rs` rasterizes the committed SVGs to PNG via `resvg`
   (`make assets`), replacing `scripts/render_assets.py` + Pillow.
@@ -76,6 +76,21 @@ sites, no new platform claims.
 - Earlier-unreleased Python hardening (shared pagination engine, follow-links, config validation, dotenv
   parser, masking, MCP notification/error semantics, policy tests, offline demo) carried over into the Rust
   implementation and is covered by the new suite.
+
+### Fixed
+
+- **Polishing pass** — `--version` now short-circuits even when required subcommand arguments are missing (e.g.
+  `all-crawler search --version`), while unknown flags still exit `2`. An explicit `--format json|csv|jsonl` now
+  wins over a conflicting `--out` suffix; suffix detection still applies without `--format`.
+- **X adapter** — offset-less ISO date bounds are normalized to UTC RFC 3339 (`...Z`) instead of being passed
+  through raw, and cookie-mode GraphQL results prefer `legacy.id_str` / `rest_id` over `conversation_id_str` so
+  reply URLs point at the actual tweet.
+- **MCP framing** — `Content-Length` headers are accepted in any order (case-insensitive), duplicate/missing
+  headers are rejected, and payloads over 16 MiB are refused before allocation.
+- **Doctor** — `xhs` readiness now reflects plugin resolution: missing executables, `enabled: true` without a
+  command, and Spider_XHS-looking `plugin_path`s report `ready: false`.
+- **Browser startup** — the WebDriver HTTP client is built before spawning `chromedriver`, so a client build
+  failure cannot leak a driver process.
 
 ### Removed
 
