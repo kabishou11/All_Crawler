@@ -59,16 +59,20 @@ fn demo_titles_and_urls() {
 
 #[test]
 fn doctor_report_never_leaks_secrets() {
-    let cfg = config_from(
+    let dir = tempfile::tempdir().unwrap();
+    let wrapper = dir.path().join("my_wrapper");
+    std::fs::write(&wrapper, "#!/bin/sh\n").unwrap();
+    let cfg = config_from(&format!(
         r#"
 x:
   mode: cookie
   cookie: "auth_token=secret-cookie-value; ct0=csrf-secret-value"
   web_bearer: "Bearer super-secret-web-token"
 xhs:
-  plugin_command: ["my_wrapper", "--flag"]
+  plugin_command: ["{}", "--flag"]
 "#,
-    );
+        wrapper.display()
+    ));
     let report = collect_doctor(&cfg);
     let blob = serde_json::to_string(&report).unwrap();
     for secret in [
@@ -90,6 +94,44 @@ xhs:
         .contains("my_wrapper"));
     assert_eq!(report["config"]["source"], "(built-in defaults)");
     assert_eq!(report["runtime"]["name"], "rust");
+}
+
+#[test]
+fn doctor_reports_xhs_plugin_missing_and_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("no-such-plugin");
+    let cfg = config_from(&format!(
+        "xhs:\n  plugin_command: [\"{}\"]\n",
+        missing.display()
+    ));
+    let report = collect_doctor(&cfg);
+    assert_eq!(report["adapters"]["xhs"]["ready"], false);
+    assert!(report["adapters"]["xhs"]["detail"]
+        .as_str()
+        .unwrap()
+        .contains("optional plugin command not found"));
+
+    let marker = dir.path().join("static").join("xhs_xray.js");
+    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    std::fs::write(&marker, "// marker\n").unwrap();
+    let cfg = config_from(&format!(
+        "xhs:\n  enabled: true\n  plugin_path: \"{}\"\n  plugin_command: [\"/bin/sh\"]\n",
+        dir.path().display()
+    ));
+    let report = collect_doctor(&cfg);
+    assert_eq!(report["adapters"]["xhs"]["ready"], false);
+    assert!(report["adapters"]["xhs"]["detail"]
+        .as_str()
+        .unwrap()
+        .contains("Spider_XHS"));
+
+    let cfg = config_from("xhs:\n  enabled: true\n");
+    let report = collect_doctor(&cfg);
+    assert_eq!(report["adapters"]["xhs"]["ready"], false);
+    assert!(report["adapters"]["xhs"]["detail"]
+        .as_str()
+        .unwrap()
+        .contains("optional plugin misconfigured"));
 }
 
 #[test]

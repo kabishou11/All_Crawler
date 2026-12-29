@@ -181,8 +181,9 @@ The endpoint returned HTML or non-object JSON (proxy page, error gateway, wrong 
 
 ### Invalid `--since` / `--until` (exit 2)
 
-Accepted: `YYYYMMDD`, `YYYY-MM-DD`, or an ISO-8601 timestamp. Both are validated before any HTTP call; invalid dates
-raise a query error and exit `2`.
+Accepted: `YYYYMMDD`, `YYYY-MM-DD`, or an ISO-8601 timestamp. Dates become `<date>T00:00:00Z`; timestamps are
+normalized to UTC (`...Z`), and offset-less datetimes are treated as UTC. Both are validated before any HTTP
+call; invalid dates raise a query error and exit `2`.
 
 ## Xiaohongshu (`xhs`) plugin slot
 
@@ -192,6 +193,9 @@ raise a query error and exit `2`.
   `metadata.configured: false`.
 - `enabled: true` without `plugin_command` → error even for dry-run. Set `plugin_command` (an executable + args,
   YAML list or whitespace-split string) or set `enabled: false`.
+- `all-crawler doctor` marks `xhs` not ready when the plugin executable is missing (`optional plugin command not
+  found`), `enabled: true` has no `plugin_command` (`optional plugin misconfigured`), or `plugin_path` looks like
+  Spider_XHS.
 - "path looks like a Spider_XHS checkout" → the loader refuses trees with `static/xhs_xray.js`,
   `apis/xhs_pc_apis.py`, or `xhs_utils/xhs_util.py`. Write your own wrapper; this project will not run that tree.
 - "Could not start XHS plugin command" → the program in `plugin_command[0]` is not executable or does not exist.
@@ -209,7 +213,8 @@ raise a query error and exit `2`.
   intentionally never replies. Add an `id` to get a response.
 - **Nothing on stdout?** Output is `Content-Length: N\r\n\r\n<json>` framed. If you're driving it manually with a
   pipe, send newline-delimited JSON (supported) or proper frames and read until EOF. Don't write logs to stdout.
-- **Parse error `-32700`** — non-JSON input or bad `Content-Length`; the loop continues to the next message.
+- **Parse error `-32700`** — non-JSON input, bad/missing/duplicate `Content-Length`, a payload over 16 MiB, or a
+  truncated frame; the loop continues to the next message.
 - **Invalid request `-32600`** — message wasn't an object or had a non-string/missing method.
 - **Method not found `-32601`** — only `initialize`, `ping`, `tools/list`, `tools/call` exist.
 - **Invalid params `-32602`** — `tools/call` `params` or `params.arguments` wasn't an object.

@@ -48,7 +48,7 @@ cargo run --example xhs_local_plugin              # try the plugin protocol by h
 ALL_CRAWLER_LIVE=1 cargo test --test live -- --ignored   # opt-in live checks
 ```
 
-Current suite: 137 offline tests across unit, integration, and doc tests, plus 2 opt-in live tests.
+Current suite: 140 offline tests across unit, integration, and doc tests, plus 2 opt-in live tests.
 
 ## Test layout
 

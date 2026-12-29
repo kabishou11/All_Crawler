@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::adapters::x_twitter::cookie_has_session;
+use crate::adapters::xhs::resolve_plugin;
 use crate::config::{expand_tilde, AppConfig, XMode};
 
 const CHROME_NAMES: &[&str] = &[
@@ -82,23 +83,45 @@ fn x_status(config: &AppConfig) -> Value {
     }
 }
 
+fn xhs_program_found(program: &str) -> bool {
+    let path = expand_tilde(program);
+    if path.components().count() > 1 {
+        return path.is_file();
+    }
+    find_in_path(program).is_some()
+}
+
 fn xhs_status(config: &AppConfig) -> Value {
-    let command = &config.xhs.plugin_command;
-    if let Some(program) = command.first() {
-        let detail = if command.len() > 1 {
-            format!(
-                "optional plugin command configured: {program} (+{} args)",
-                command.len() - 1
-            )
-        } else {
-            format!("optional plugin command configured: {program}")
-        };
-        json!({ "ready": true, "detail": detail })
-    } else {
-        json!({
+    match resolve_plugin(config) {
+        Err(error) => json!({
+            "ready": false,
+            "detail": format!("optional plugin misconfigured: {error}")
+        }),
+        Ok(None) => json!({
             "ready": false,
             "detail": "optional plugin not configured (Xiaohongshu is not bundled)"
-        })
+        }),
+        Ok(Some(plugin)) => match plugin.command.first() {
+            Some(program) if xhs_program_found(program) => {
+                let detail = if plugin.command.len() > 1 {
+                    format!(
+                        "optional plugin command configured: {program} (+{} args)",
+                        plugin.command.len() - 1
+                    )
+                } else {
+                    format!("optional plugin command configured: {program}")
+                };
+                json!({ "ready": true, "detail": detail })
+            }
+            Some(program) => json!({
+                "ready": false,
+                "detail": format!("optional plugin command not found: {program}")
+            }),
+            None => json!({
+                "ready": false,
+                "detail": "optional plugin not configured (Xiaohongshu is not bundled)"
+            }),
+        },
     }
 }
 

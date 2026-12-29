@@ -398,10 +398,31 @@ impl McpServer {
     }
 }
 
+/// Maximum accepted `Content-Length` payload size (16 MiB).
+pub const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+
+fn parse_content_length(value: &str) -> Result<usize, String> {
+    let length: isize = value
+        .trim()
+        .parse()
+        .map_err(|_| "invalid Content-Length header".to_string())?;
+    if length < 0 {
+        return Err("negative Content-Length".to_string());
+    }
+    let length = length as usize;
+    if length > MAX_MESSAGE_BYTES {
+        return Err(format!(
+            "Content-Length exceeds maximum of {MAX_MESSAGE_BYTES} bytes"
+        ));
+    }
+    Ok(length)
+}
+
 /// Read one JSON-RPC message from `reader`.
 ///
-/// Accepts newline-delimited JSON and `Content-Length` framed JSON. Returns
-/// `Ok(None)` at EOF and `Err(message)` for malformed frames / JSON.
+/// Accepts newline-delimited JSON and `Content-Length` framed JSON (header
+/// lines in any order). Returns `Ok(None)` at EOF and `Err(message)` for
+/// malformed frames / JSON / oversized payloads.
 pub fn read_message<R: BufRead>(reader: &mut R) -> Result<Option<Value>, String> {
     let mut raw_line: Vec<u8> = Vec::new();
     loop {
@@ -414,42 +435,56 @@ pub fn read_message<R: BufRead>(reader: &mut R) -> Result<Option<Value>, String>
         }
         let line = String::from_utf8_lossy(&raw_line);
         let trimmed = line.trim();
-        if !trimmed.is_empty() {
-            let header = trimmed.to_string();
-            if header.to_lowercase().starts_with("content-length:") {
-                let raw = header.split_once(':').map(|(_, value)| value).unwrap_or("");
-                let length: isize = raw
-                    .trim()
-                    .parse()
-                    .map_err(|_| "invalid Content-Length header".to_string())?;
-                if length < 0 {
-                    return Err("negative Content-Length".to_string());
-                }
-                // Consume remaining header lines until a blank line or EOF.
-                loop {
-                    let mut sep = Vec::new();
-                    let read = reader
-                        .read_until(b'\n', &mut sep)
-                        .map_err(|err| err.to_string())?;
-                    if read == 0 {
-                        break;
-                    }
-                    let text = String::from_utf8_lossy(&sep);
-                    if text.trim_end_matches(['\r', '\n']).is_empty() {
-                        break;
-                    }
-                }
-                let mut body = vec![0u8; length as usize];
-                reader
-                    .read_exact(&mut body)
-                    .map_err(|_| "unexpected end of input reading message body".to_string())?;
-                let text = String::from_utf8(body).map_err(|err| err.to_string())?;
-                let value: Value = serde_json::from_str(&text).map_err(|err| err.to_string())?;
-                return Ok(Some(value));
-            }
-            let value: Value = serde_json::from_str(&header).map_err(|err| err.to_string())?;
+        if trimmed.is_empty() {
+            continue;
+        }
+        // Newline-delimited JSON: one complete JSON value on a line.
+        if trimmed.starts_with('{')
+            || trimmed.starts_with('[')
+            || trimmed.starts_with('"')
+            || !trimmed.contains(':')
+        {
+            let value: Value = serde_json::from_str(trimmed).map_err(|err| err.to_string())?;
             return Ok(Some(value));
         }
+        // Content-Length framed message: collect header lines in any order
+        // until the blank separator line, then read exactly Content-Length bytes.
+        let mut content_length: Option<usize> = None;
+        let mut header = trimmed.to_string();
+        loop {
+            if let Some((name, value)) = header.split_once(':') {
+                if name.trim().eq_ignore_ascii_case("content-length") {
+                    if content_length.is_some() {
+                        return Err("duplicate Content-Length header".to_string());
+                    }
+                    content_length = Some(parse_content_length(value)?);
+                }
+            }
+            let mut sep = Vec::new();
+            let read = reader
+                .read_until(b'\n', &mut sep)
+                .map_err(|err| err.to_string())?;
+            if read == 0 {
+                break;
+            }
+            let text = String::from_utf8_lossy(&sep);
+            let next = text.trim();
+            if next.is_empty() {
+                break;
+            }
+            header.clear();
+            header.push_str(next);
+        }
+        let Some(length) = content_length else {
+            return Err("missing Content-Length header".to_string());
+        };
+        let mut body = vec![0u8; length];
+        reader
+            .read_exact(&mut body)
+            .map_err(|_| "unexpected end of input reading message body".to_string())?;
+        let text = String::from_utf8(body).map_err(|err| err.to_string())?;
+        let value: Value = serde_json::from_str(&text).map_err(|err| err.to_string())?;
+        return Ok(Some(value));
     }
 }
 
@@ -897,5 +932,28 @@ mod tests {
         assert!(read_message(&mut Cursor::new(b"\n\n".to_vec()))
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn content_length_headers_any_order_and_size_cap() {
+        let payload = json!({"jsonrpc": "2.0", "id": 7, "method": "ping"});
+        let raw = serde_json::to_vec(&payload).unwrap();
+        let framed = format!(
+            "Content-Type: application/json\r\nX-Custom: yes\r\ncontent-length: {}\r\n\r\n{}",
+            raw.len(),
+            String::from_utf8(raw).unwrap()
+        );
+        let value = read_message(&mut Cursor::new(framed.into_bytes()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(value["id"], 7);
+        let header_only = b"Content-Type: application/json\r\n\r\n{}".to_vec();
+        let err = read_message(&mut Cursor::new(header_only)).unwrap_err();
+        assert!(err.contains("missing Content-Length"));
+        let duplicate = b"Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}".to_vec();
+        assert!(read_message(&mut Cursor::new(duplicate)).is_err());
+        let oversized = format!("Content-Length: {}\r\n\r\n", MAX_MESSAGE_BYTES + 1);
+        let err = read_message(&mut Cursor::new(oversized.into_bytes())).unwrap_err();
+        assert!(err.contains("maximum"));
     }
 }

@@ -5,7 +5,9 @@ all-crawler [--config PATH] [--version] COMMAND [ARGS...]
 ```
 
 `--config PATH` and `--version` are accepted both before and after any subcommand. `--version` prints `0.2.0`
-(the crate version, and nothing else) and exits `0` without loading configuration. Run
+(the crate version, and nothing else) and exits `0` without loading configuration, even when required subcommand
+arguments are omitted (for example `all-crawler search --version`). Unknown flags still exit `2`, and a literal
+`--version` query value can be passed after `--` (`all-crawler search bing --dry-run -- --version`). Run
 `all-crawler COMMAND --help` for the clap summary; `all-crawler --help` prints the full command list; running
 with no subcommand prints help and exits `0`.
 
@@ -53,11 +55,11 @@ Searches one adapter. `PLATFORM` accepts `bing`, `yahoo`, `x` (alias `twitter`),
 | `--limit N` | Maximum results; integer `1..1000` (default `10`). Also caps how many HTML pages are planned (`ceil(limit/10)`, minimum 1, capped by `max_pages`). |
 | `--region R` | Region code. Bing: `cc` parameter (overrides `bing.regions`). Yahoo: sets region mode (`ei=UTF-8`, `fr2=sa`). |
 | `--language L` | Yahoo only: `vl=lang_<language>` (overrides `yahoo.language`); ignored by Bing and X. |
-| `--since D` / `--until D` | Bing: both bounds together add `daterange:YYYYMMDD-YYYYMMDD` to the query. X API: mapped to `start_time` / `end_time`; accepts `YYYYMMDD`, `YYYY-MM-DD`, or ISO-8601; invalid values exit `2`. |
+| `--since D` / `--until D` | Bing: both bounds together add `daterange:YYYYMMDD-YYYYMMDD` to the query. X API: mapped to `start_time` / `end_time`; accepts `YYYYMMDD`, `YYYY-MM-DD`, or ISO-8601. Dates become `<date>T00:00:00Z`; timestamps are normalized to UTC RFC 3339 (`...Z`), with offset-less datetimes treated as UTC. Invalid values exit `2`. |
 | `--dry-run` | Print planned URLs/endpoints and parameters without any network call, browser launch, or socket. |
 | `--follow-links` | After parsing results, fetch each result page (HTTP(S) only) and attach `<title>` as `metadata.page_title` and page text (first 500 chars) as the snippet. Also enabled by `bing.follow_links` / `yahoo.follow_links`. |
 | `--format table\|json\|csv\|jsonl` | Output format (default `table`). `table` prints numbered rows; `json` prints a pretty JSON array; `csv` writes a UTF-8 CSV (with header, CRLF rows) to stdout; `jsonl` prints one compact JSON object per line. |
-| `--out PATH` | Write results to a file instead of printing them, then print the written path. `.csv` suffix **or** `--format csv` writes CSV (UTF-8 with BOM); `.jsonl` suffix **or** `--format jsonl` writes JSONL; otherwise pretty JSON. |
+| `--out PATH` | Write results to a file instead of printing them, then print the written path. An explicit `--format json`, `csv`, or `jsonl` always selects that file format and wins over the path suffix. Without one (or with `--format table`), `.csv` writes CSV (UTF-8 with BOM), `.jsonl` writes JSONL, and anything else writes pretty JSON. |
 
 The CSV columns are `platform,title,url,snippet,author,published_at`. JSON output contains each `SearchResult`
 (`platform`, `title`, `url`, `snippet`, `author`, `published_at`, `metadata`).
@@ -128,8 +130,10 @@ built-in defaults were used.
 ### `all-crawler doctor [--json]`
 
 Environment readiness report: runtime version, config source, Chrome and chromedriver discovery (config → PATH →
-standard macOS app paths), and per-adapter readiness. `--json` prints the report object. Never includes secret
-values — only booleans, paths, and short status strings.
+standard macOS app paths), and per-adapter readiness. For `xhs`, a configured plugin is ready only when it
+resolves cleanly and its executable is found (missing command, `enabled: true` without a command, or a
+Spider_XHS-looking `plugin_path` are reported as not ready). `--json` prints the report object. Never includes
+secret values — only booleans, paths, and short status strings.
 
 ### `all-crawler demo [--platform bing|yahoo|x|all] [--limit N] [--format table|json|csv|jsonl]`
 
@@ -161,9 +165,10 @@ exits `2` before the stdio loop starts.
 | `csv` | stdout / `--out` | Header `platform,title,url,snippet,author,published_at`; CRLF rows; files get a UTF-8 BOM (`utf-8-sig` equivalent). |
 | `jsonl` | stdout / `--out` | One compact JSON object per line; files end with a newline. |
 
-`--out` format selection: CSV wins if `--format csv` **or** the path ends with `.csv` (case-insensitive); JSONL
-wins if `--format jsonl` or the path ends with `.jsonl`; otherwise JSON. All writers create parent directories
-and print the written path.
+`--out` format selection: an explicit `--format json`, `--format csv`, or `--format jsonl` always wins over the
+path suffix (so `--format json --out results.csv` writes JSON). With no `--format` — or `--format table`, which
+has no file writer — a `.csv` suffix writes CSV, `.jsonl` writes JSONL (both case-insensitive), and anything else
+writes JSON. All writers create parent directories and print the written path.
 
 ## Exit-code summary by error kind
 

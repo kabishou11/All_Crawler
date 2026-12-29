@@ -16,7 +16,8 @@ all-crawler --config my.yaml mcp     # or: all-crawler mcp --config my.yaml
 - **Server info**: `{"name": "all-crawler", "version": "0.2.0"}` (matches the crate version).
 - **Capabilities**: `{"tools": {}}`.
 - **Input framing**: accepts `Content-Length: N\r\n...\r\n\r\n` framed JSON objects **and** newline-delimited JSON
-  objects (one per line; blank lines skipped).
+  objects (one per line; blank lines skipped). Header lines may appear in any order; `Content-Length` must be
+  non-negative, unique, and at most 16 MiB (`16777216` bytes).
 - **Output framing**: every response is `Content-Length: N\r\n\r\n` followed by UTF-8 JSON. Nothing else is ever
   written to stdout; process errors go to stderr.
 - **Lifecycle**: the loop ends at EOF on stdin. `initialize` is stateless — the server accepts requests in any
@@ -39,7 +40,7 @@ Protocol errors are normal JSON-RPC error responses:
 
 | Code | Meaning | When |
 | --- | --- | --- |
-| `-32700` | Parse error | stdin line/frame is not valid JSON, or a `Content-Length` header is invalid/negative. The loop continues. |
+| `-32700` | Parse error | stdin line/frame is not valid JSON, a `Content-Length` header is missing, invalid, negative, duplicated, or exceeds 16 MiB, or the frame is truncated. The loop continues. |
 | `-32600` | Invalid request | Message is not a JSON object, `method` is missing/not a string, or the id-less message has no method. |
 | `-32601` | Method not found | Unknown method with an `id`. |
 | `-32602` | Invalid params | `tools/call` `params` is not an object, or `arguments` is not an object. |

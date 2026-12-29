@@ -147,6 +147,12 @@ impl ChromePageFetcher {
     pub fn launch(config: &AppConfig) -> Result<Self, CrawlError> {
         let driver = resolve_chromedriver(config)?;
         let chrome_binary = configured_chrome_binary(config)?;
+        let client = Client::builder()
+            .timeout(Duration::from_secs(60))
+            .build()
+            .map_err(|err| {
+                CrawlError::fetch(format!("Could not build WebDriver HTTP client: {err}"))
+            })?;
         let port = free_local_port()?;
         let child = Command::new(&driver)
             .arg(format!("--port={port}"))
@@ -159,12 +165,6 @@ impl ChromePageFetcher {
                     "Could not start Chrome. Failed to launch chromedriver {}: {err}",
                     driver.display()
                 ))
-            })?;
-        let client = Client::builder()
-            .timeout(Duration::from_secs(60))
-            .build()
-            .map_err(|err| {
-                CrawlError::fetch(format!("Could not build WebDriver HTTP client: {err}"))
             })?;
         let mut fetcher = Self {
             config: config.clone(),

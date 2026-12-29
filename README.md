@@ -118,10 +118,12 @@ all-crawler init [--path config.yaml] [--force]
 all-crawler mcp                      # stdio MCP server
 ```
 
-- `--config PATH` and `--version` work **before or after** the subcommand; `--version` prints exactly `0.2.0`.
+- `--config PATH` and `--version` work **before or after** the subcommand; `--version` prints exactly `0.2.0`
+  even when required subcommand arguments are omitted.
 - Exit codes: `0` success/help, `1` runtime failure (network, auth, Chrome, plugin), `2` usage/config error.
 - `--format` supports `table`, `json`, `csv`, `jsonl` (search/batch/demo); `--out PATH` writes the file
-  (`.csv`/`.jsonl` suffixes are detected; CSV is UTF-8 with BOM) and prints the path.
+  (explicit `--format json`/`csv`/`jsonl` wins over `.csv`/`.jsonl` suffix detection; CSV is UTF-8 with BOM)
+  and prints the path.
 - `search` options: `--limit` (1–1000), `--region`, `--language`, `--since`, `--until`, `--dry-run`,
   `--follow-links`, `--format`, `--out`.
 - `batch` adds `QUERY...`, `--queries-file` (one query per line, `#` comments), and `--limit-total`.
@@ -220,7 +222,7 @@ Tool failures come back as `isError` results, never stack traces. See [docs/mcp.
 
 ## Tests, CI, and quality
 
-- **Offline-first**: 137 tests (unit, integration, and one doctest) run with no network and no browser (fixtures
+- **Offline-first**: 140 tests (unit, integration, and one doctest) run with no network and no browser (fixtures
   are embedded via `include_str!`). Live tests are opt-in via `ALL_CRAWLER_LIVE=1 cargo test --test live -- --ignored`.
 - **CI** (GitHub Actions): `cargo fmt --check`, `clippy -D warnings`, `rustdoc -D warnings`, tests on stable and
   MSRV, release build + binary smoke test (`--version`, `adapters --json`, `doctor --json`, `demo --format json`,
