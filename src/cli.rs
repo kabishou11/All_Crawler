@@ -163,8 +163,12 @@ struct SearchArgs {
     dry_run: bool,
     #[arg(long, help = "Also fetch each result page for title/snippet")]
     follow_links: bool,
-    #[arg(long, value_enum, default_value = "table", help = "Output format")]
-    format: OutputFormat,
+    #[arg(
+        long,
+        value_enum,
+        help = "Output format (default: table when printing)"
+    )]
+    format: Option<OutputFormat>,
     #[arg(
         long,
         value_name = "PATH",
@@ -227,8 +231,12 @@ struct BatchArgs {
     dry_run: bool,
     #[arg(long, help = "Also fetch each result page for title/snippet")]
     follow_links: bool,
-    #[arg(long, value_enum, default_value = "table", help = "Output format")]
-    format: OutputFormat,
+    #[arg(
+        long,
+        value_enum,
+        help = "Output format (default: table when printing)"
+    )]
+    format: Option<OutputFormat>,
     #[arg(
         long,
         value_name = "PATH",
@@ -272,8 +280,12 @@ struct DemoArgs {
         help = "Maximum rows to print"
     )]
     limit: i64,
-    #[arg(long, value_enum, default_value = "table", help = "Output format")]
-    format: OutputFormat,
+    #[arg(
+        long,
+        value_enum,
+        help = "Output format (default: table when printing)"
+    )]
+    format: Option<OutputFormat>,
 }
 
 #[derive(Debug, clap::Args)]
@@ -316,19 +328,24 @@ fn build_query(args: &SearchArgs) -> Result<SearchQuery, CrawlError> {
 
 fn emit_results(
     results: &[SearchResult],
-    format: OutputFormat,
+    format: Option<OutputFormat>,
     out_path: Option<&str>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
+    let format = format.unwrap_or(OutputFormat::Table);
     if let Some(path) = out_path {
         let lower = path.to_lowercase();
-        let chosen = if format == OutputFormat::Csv || lower.ends_with(".csv") {
-            OutputFormat::Csv
-        } else if format == OutputFormat::Jsonl || lower.ends_with(".jsonl") {
-            OutputFormat::Jsonl
-        } else {
-            OutputFormat::Json
+        // An explicit json/csv/jsonl --format always wins over the --out suffix.
+        // Without one (or with `--format table`) the suffix selects CSV/JSONL,
+        // defaulting to JSON.
+        let chosen = match format {
+            OutputFormat::Csv => OutputFormat::Csv,
+            OutputFormat::Json => OutputFormat::Json,
+            OutputFormat::Jsonl => OutputFormat::Jsonl,
+            OutputFormat::Table if lower.ends_with(".csv") => OutputFormat::Csv,
+            OutputFormat::Table if lower.ends_with(".jsonl") => OutputFormat::Jsonl,
+            OutputFormat::Table => OutputFormat::Json,
         };
         let written = match chosen {
             OutputFormat::Csv => write_csv(path, results),
@@ -620,6 +637,19 @@ fn dispatch(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     }
 }
 
+/// True when `--version` appears as a real flag (before any `--` separator).
+fn has_version_flag(args: &[String]) -> bool {
+    args.iter()
+        .take_while(|arg| arg.as_str() != "--")
+        .any(|arg| arg == "--version")
+}
+
+fn print_version(out: &mut dyn Write) -> i32 {
+    let _ = writeln!(out, "{VERSION}");
+    let _ = out.flush();
+    EXIT_OK
+}
+
 /// Run the CLI with explicit arguments and output streams (used by tests).
 pub fn run_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     let parsed =
@@ -627,6 +657,15 @@ pub fn run_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i3
     let cli = match parsed {
         Ok(cli) => cli,
         Err(error) => {
+            // `--version` is a global flag, so it should still short-circuit when
+            // a subcommand is missing required positional arguments
+            // (e.g. `all-crawler search --version`). Other parse errors still
+            // take precedence so typos are not silently hidden.
+            if error.kind() == clap::error::ErrorKind::MissingRequiredArgument
+                && has_version_flag(args)
+            {
+                return print_version(out);
+            }
             let code = error.exit_code();
             if error.use_stderr() {
                 let _ = write!(err, "{error}");
@@ -639,9 +678,7 @@ pub fn run_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i3
         }
     };
     if cli.print_version {
-        let _ = writeln!(out, "{VERSION}");
-        let _ = out.flush();
-        return EXIT_OK;
+        return print_version(out);
     }
     let code = dispatch(cli, out, err);
     let _ = out.flush();
@@ -715,12 +752,24 @@ mod tests {
             &["--config", "missing.yaml", "--version"][..],
             &["search", "bing", "cats", "--version"][..],
             &["config", "--config", "missing.yaml", "--version"][..],
+            &["search", "--version"][..],
+            &["search", "bing", "--version"][..],
+            &["batch", "--version"][..],
+            &["fetch", "--version"][..],
         ] {
             let (code, out, err) = run_cli(args);
             assert_eq!(code, 0, "{args:?}");
             assert_eq!(out, "0.2.0\n", "{args:?}");
             assert!(err.is_empty(), "{args:?}");
         }
+        // Unknown flags still fail; `--` keeps `--version` as a query value.
+        let (code, _, err) = run_cli(&["--version", "--bad"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("--bad"));
+        let (code, out, err) = run_cli(&["search", "bing", "--dry-run", "--", "--version"]);
+        assert_eq!(code, 0);
+        assert!(err.is_empty());
+        assert!(out.contains("q=--version"));
     }
 
     #[test]
@@ -881,6 +930,58 @@ mod tests {
         assert_eq!(code, 0);
         let text = fs::read_to_string(&jsonl_target).unwrap();
         assert_eq!(text.lines().count(), 1);
+        assert_eq!(
+            serde_json::from_str::<Value>(text.lines().next().unwrap()).unwrap()["platform"],
+            "bing"
+        );
+
+        // An explicit --format wins over a conflicting --out suffix.
+        let forced_json = dir.path().join("forced_json.csv");
+        let (code, out, _) = run_cli(&[
+            "search",
+            "bing",
+            "cats",
+            "--dry-run",
+            "--format",
+            "json",
+            "--out",
+            forced_json.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 0);
+        assert_eq!(out.trim(), forced_json.to_str().unwrap());
+        let text = fs::read_to_string(&forced_json).unwrap();
+        let payload: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(payload[0]["platform"], "bing");
+        assert!(!text.starts_with('\u{feff}'));
+
+        let forced_csv = dir.path().join("forced_csv.json");
+        let (code, _, _) = run_cli(&[
+            "search",
+            "bing",
+            "cats",
+            "--dry-run",
+            "--format",
+            "csv",
+            "--out",
+            forced_csv.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 0);
+        let bytes = fs::read(&forced_csv).unwrap();
+        assert!(bytes.starts_with(&[0xEF, 0xBB, 0xBF]));
+
+        let forced_jsonl = dir.path().join("forced_jsonl.csv");
+        let (code, _, _) = run_cli(&[
+            "search",
+            "bing",
+            "cats",
+            "--dry-run",
+            "--format",
+            "jsonl",
+            "--out",
+            forced_jsonl.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 0);
+        let text = fs::read_to_string(&forced_jsonl).unwrap();
         assert_eq!(
             serde_json::from_str::<Value>(text.lines().next().unwrap()).unwrap()["platform"],
             "bing"
