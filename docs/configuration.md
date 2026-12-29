@@ -187,7 +187,8 @@ See [xhs-plugin.md](xhs-plugin.md). Never commit real tokens or cookies; `.env` 
 
 - `x.bearer_token`, `x.cookie`, `x.web_bearer`, and `xhs.cookie` are masked as `ab***yz` when longer than 8
   characters, `***` when 1–8 characters, and `""` when unset.
-- `all-crawler doctor` prints only presence/absence words and paths; it never prints credential values.
+- `all-crawler doctor` prints only presence/absence words, paths, and plugin readiness; it never prints credential
+  values (XHS plugin readiness checks that the configured command resolves and its executable exists).
 - Config errors mention the key and offending value for non-secret typed fields; avoid putting secrets in fields
   that are not secret-typed.
 

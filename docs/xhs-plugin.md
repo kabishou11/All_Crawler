@@ -119,8 +119,10 @@ cat <<< '{"action":"search","query":{"text":"topic","limit":1}}' \
   one explanatory placeholder with `metadata.configured: false` and exits `0`.
 - `all-crawler search xhs "topic"` (live) with no plugin configured exits `1` with setup instructions.
 - `all-crawler fetch xhs <url>` with no plugin configured exits `1` the same way.
-- `all-crawler doctor` reports `xhs` readiness as `optional plugin not configured (Xiaohongshu is not bundled)`
-  or `optional plugin command configured: <program>` — never cookies.
+- `all-crawler doctor` reports `xhs` readiness as `optional plugin not configured (Xiaohongshu is not bundled)`,
+  `optional plugin command configured: <program>` (only when the executable is found), `optional plugin command
+  not found: <program>`, or `optional plugin misconfigured: ...` for `enabled: true` without a command or a
+  refused `plugin_path` — never cookies.
 - If `xhs.enabled: true` but no `plugin_command` is set, even `--dry-run` raises the setup-help error.
 
 ## Migrating from the old Python plugin
