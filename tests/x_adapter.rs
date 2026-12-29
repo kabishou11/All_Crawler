@@ -143,6 +143,45 @@ fn parse_graphql_fixture() {
 }
 
 #[test]
+fn graphql_prefers_tweet_id_and_rest_id_fallback() {
+    let timeline = |tweet: Value| {
+        json!({
+            "data": {"search_by_raw_query": {"search_timeline": {"timeline": {
+                "instructions": [{"entries": [{
+                    "entryId": "tweet-1",
+                    "content": {"itemContent": {"tweet_results": {"result": tweet}}},
+                }]}]
+            }}}}
+        })
+    };
+    let user =
+        json!({"user_results": {"result": {"legacy": {"name": "Ada", "screen_name": "ada"}}}});
+    let reply = json!({
+        "rest_id": "777",
+        "core": user.clone(),
+        "legacy": {"id_str": "555", "conversation_id_str": "999", "full_text": "a reply"},
+    });
+    let results = parse_graphql_search(&timeline(reply));
+    assert_eq!(results[0].url, "https://x.com/ada/status/555");
+    assert_eq!(results[0].metadata["tweet_id"], "555");
+
+    let rest_only = json!({
+        "rest_id": "777",
+        "core": user.clone(),
+        "legacy": {"conversation_id_str": "999", "full_text": "rest id only"},
+    });
+    let results = parse_graphql_search(&timeline(rest_only));
+    assert_eq!(results[0].url, "https://x.com/ada/status/777");
+    assert_eq!(results[0].metadata["tweet_id"], "777");
+
+    let conversation_only = json!({
+        "core": user,
+        "legacy": {"conversation_id_str": "999", "full_text": "no own id"},
+    });
+    assert!(parse_graphql_search(&timeline(conversation_only)).is_empty());
+}
+
+#[test]
 fn api_mode_live_call_mocked() {
     let payload: Value = serde_json::from_str(X_API_JSON).unwrap();
     let client = MockClient::new(move |url, headers| {
@@ -217,6 +256,16 @@ fn api_dry_run_includes_bounds_and_limit() {
     assert_eq!(meta["params"]["start_time"], "2026-01-01T00:00:00Z");
     assert_eq!(meta["params"]["end_time"], "2026-01-31T00:00:00Z");
     assert_eq!(meta["params"]["query"], "python");
+
+    let naive = SearchQuery::new("python", 5)
+        .unwrap()
+        .since("2026-01-01 12:30")
+        .dry_run(true);
+    let results = adapter.search(&naive, None).unwrap();
+    assert_eq!(
+        results[0].metadata["params"]["start_time"],
+        "2026-01-01T12:30:00Z"
+    );
 }
 
 #[test]

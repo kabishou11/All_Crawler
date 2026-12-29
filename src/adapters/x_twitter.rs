@@ -76,17 +76,32 @@ pub fn format_time_bound(value: Option<&str>, name: &str) -> Result<Option<Strin
         }
         return Ok(Some(format!("{text}T00:00:00Z")));
     }
-    let iso_ok = DateTime::parse_from_rfc3339(text).is_ok()
-        || NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f").is_ok()
-        || NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S%.f").is_ok()
-        || NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M").is_ok()
-        || NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M").is_ok();
-    if !iso_ok {
-        return Err(CrawlError::query(format!(
-            "{name} must be YYYY-MM-DD, YYYYMMDD, or an ISO-8601 timestamp, got {value:?}"
-        )));
+    if let Ok(timestamp) = DateTime::parse_from_rfc3339(text) {
+        return Ok(Some(
+            timestamp
+                .with_timezone(&Utc)
+                .to_rfc3339_opts(SecondsFormat::AutoSi, true),
+        ));
     }
-    Ok(Some(text.to_string()))
+    // X API timestamps require a timezone. Treat offset-less ISO datetimes as
+    // UTC and normalize them to `...Z` instead of passing them through raw.
+    for layout in [
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y-%m-%d %H:%M:%S%.f",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M",
+    ] {
+        if let Ok(naive) = NaiveDateTime::parse_from_str(text, layout) {
+            return Ok(Some(
+                naive.and_utc().to_rfc3339_opts(SecondsFormat::AutoSi, true),
+            ));
+        }
+    }
+    Err(CrawlError::query(format!(
+        "{name} must be YYYY-MM-DD, YYYYMMDD, or an ISO-8601 timestamp, got {value:?}"
+    )))
 }
 
 fn json_text(value: Option<&Value>) -> String {
@@ -209,7 +224,9 @@ fn result_from_legacy_tweet(tweet: &Value) -> Option<SearchResult> {
     let legacy = tweet.get("legacy").filter(|value| value.is_object());
     let legacy_get = |key: &str| legacy.and_then(|value| value.get(key));
     let (display_name, screen_name) = legacy_user(tweet);
-    let status_id = [legacy_get("conversation_id_str"), legacy_get("id_str")]
+    // Prefer the tweet's own id. `conversation_id_str` is the thread root and
+    // would point replies at the wrong status, so never use it as a fallback.
+    let status_id = [legacy_get("id_str"), tweet.get("rest_id")]
         .into_iter()
         .flatten()
         .map(|value| json_text(Some(value)))
@@ -774,9 +791,34 @@ mod tests {
                 .as_deref(),
             Some("2026-01-02T03:04:05Z")
         );
+        assert_eq!(
+            format_time_bound(Some("2026-01-02T03:04:05"), "since")
+                .unwrap()
+                .as_deref(),
+            Some("2026-01-02T03:04:05Z")
+        );
+        assert_eq!(
+            format_time_bound(Some("2026-01-02 03:04"), "until")
+                .unwrap()
+                .as_deref(),
+            Some("2026-01-02T03:04:00Z")
+        );
+        assert_eq!(
+            format_time_bound(Some("2026-01-02T03:04:05.500"), "since")
+                .unwrap()
+                .as_deref(),
+            Some("2026-01-02T03:04:05.500Z")
+        );
+        assert_eq!(
+            format_time_bound(Some("2026-01-02T03:04:05+08:00"), "since")
+                .unwrap()
+                .as_deref(),
+            Some("2026-01-01T19:04:05Z")
+        );
         for (value, name) in [
             ("20261340", "since"),
             ("2026-13-40", "until"),
+            ("2026-02-30T03:04:05", "since"),
             ("not-a-date", "until"),
         ] {
             let err = format_time_bound(Some(value), name).unwrap_err();

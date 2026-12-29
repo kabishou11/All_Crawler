@@ -106,8 +106,9 @@ transport (`XAdapter::with_client`); live calls use a blocking `reqwest` client 
 - Params: `query`, `tweet.fields=created_at,author_id,lang`, `expansions=author_id`,
   `user.fields=username,name`, `max_results` = `min(max(remaining, 10), 100)` per request.
 - **Date bounds**: `--since` → `start_time`, `--until` → `end_time`. Accepted inputs: `YYYYMMDD` and `YYYY-MM-DD`
-  (normalized to `<date>T00:00:00Z`) or an ISO-8601 timestamp (passed through after validation). Invalid values
-  raise a query error before any HTTP call (CLI exit `2`).
+  (normalized to `<date>T00:00:00Z`) or an ISO-8601 timestamp. Timestamps are normalized to UTC RFC 3339
+  (`...Z`); offset-less datetimes such as `2026-01-02T03:04` or `2026-01-02 03:04` are treated as UTC, and
+  invalid dates (e.g. Feb 30) raise a query error before any HTTP call (CLI exit `2`).
 - **Pagination**: follows `meta.next_token` by sending `next_token` on the next request until `limit` results are
   collected, there is no token, or a page yields no parsed results.
 - **Errors**:
@@ -133,8 +134,9 @@ transport (`XAdapter::with_client`); live calls use a blocking `reqwest` client 
   `rawQuery`, `count` (10–50), `cursor`, `querySource=typed_query`, `product=Latest`. The request sends
   `authorization`, `cookie`, `x-csrf-token` (extracted `ct0`), `referer`, and the configured user agent.
 - Parses `data.search_by_raw_query.search_timeline.timeline.instructions` (entries, `moduleItems`, or nested
-  `entry`), skipping promoted entries and tweets without an id; output metadata `source="cookie_graphql"` with
-  engagement counts when present. Adapted from `caolvchong-top/twitter_download` (MIT) — see `NOTICE`.
+  `entry`), skipping promoted entries and tweets without their own id (`legacy.id_str` or top-level `rest_id`;
+  the thread root `conversation_id_str` is never used as the status id). Output metadata `source="cookie_graphql"`
+  with engagement counts when present. Adapted from `caolvchong-top/twitter_download` (MIT) — see `NOTICE`.
 - **Single page**: cookie mode does not paginate; `limit` slices returned results (max 50 requested). Each parsed
   tweet becomes a `SearchResult` with `platform="x"`, title = text up to 80 characters (or the status id), URL
   `https://x.com/<screen_name>/status/<id>`, snippet = text before any `https://t.co/` link, `author="@<screen_name>"`
